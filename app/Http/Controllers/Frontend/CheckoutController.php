@@ -1166,7 +1166,20 @@ class CheckoutController extends Controller
 
     public function orderSuccess(Request $request, $id, $earnedpoints)
     {
-        $orderData = Order::where('id', base64_decode($id))->first();
+        $decodedId = (int) base64_decode($id);
+        $allowed = Session::get('allowed_thankyou_order');
+
+        if (!$allowed || (int) ($allowed['order_id'] ?? 0) !== $decodedId) {
+            abort(403, 'Unauthorized access.');
+        }
+
+        $orderData = Order::where('id', $decodedId)->first();
+        if (!$orderData) {
+            abort(404);
+        }
+
+        $earnedpoints = $allowed['earnedpoints'] ?? 0;
+
         return view('frontend.checkout.order-success', compact('orderData', 'earnedpoints'));
     }
 
@@ -2684,6 +2697,11 @@ class CheckoutController extends Controller
                 'guest_token',
             ]);
         }
+
+        Session::put('allowed_thankyou_order', [
+            'order_id' => $order->id,
+            'earnedpoints' => $earnedpoints,
+        ]);
 
         return response()->json(['success' => true, 'order_id' => Helper::encodeUrl($order->id), 'earnedpoints' => $earnedpoints]);
     }
