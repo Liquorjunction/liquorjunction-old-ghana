@@ -2943,7 +2943,7 @@ static function getUserCartItems()
         $parts = array_values(array_filter(array_map('trim', $rawParts), 'strlen'));
 
         $name = '';
-        $phone = $fallbackPhone ? trim($fallbackPhone) : '';
+        $phone = '';
         $lat = null;
         $lng = null;
 
@@ -2978,6 +2978,9 @@ static function getUserCartItems()
             }
         }
         $parts = array_values($parts);
+        if (empty($phone) && !empty($fallbackPhone)) {
+            $phone = trim($fallbackPhone);
+        }
 
         // 4. Deduplicate duplicate consecutive words inside each part
         foreach ($parts as $k => $part) {

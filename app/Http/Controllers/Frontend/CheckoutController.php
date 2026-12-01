@@ -2665,9 +2665,6 @@ class CheckoutController extends Controller
         $admin_notification->is_read = 0;
         $admin_notification->save();
                 
-        // send confirmation mail
-        $this->sendOrderConfirmationEmail($user_id, $order);
-
         if ($is_buy_now != 1) {
             if (!$isGuest && $user_id) {
                 $updatepsw = Cart::where('user_id', $user_id)->update(array('status' => 2));
@@ -2683,6 +2680,9 @@ class CheckoutController extends Controller
             'pack_size',
             'counter'
         ]);
+
+        // send confirmation mail
+        $this->sendOrderConfirmationEmail($user_id, $order);
 
         if ($isGuest) {
             Session::forget([

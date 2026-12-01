@@ -170,8 +170,14 @@
                     $pickupLines = $order_pickup_address;
                 }
 
+                $isGuestUser = ($orderData->client_type === 'guest' || @$orderData->is_guest_user);
                 // Clean and resolve Customer Phone Number (handling guest orders with phone_code = 0)
-                $rawMobile = trim((string)(@$orderData->customer_mobile ?: @$orderData->phone ?: ''));
+                $rawMobile = $isGuestUser
+                    ? trim((string)(@$orderData->guest_phone ?: @$orderData->phone ?: @$orderData->customer_mobile ?: ''))
+                    : trim((string)(@$orderData->customer_mobile ?: @$orderData->phone ?: ''));
+                $customerEmail = $isGuestUser
+                    ? (@$orderData->guest_email ?: @$orderData->email ?: @$orderData->customer_email)
+                    : (@$orderData->customer_email ?: @$orderData->email);
                 $rawMobile = preg_replace('/^0\s*/', '', $rawMobile);
                 $rawMobile = trim($rawMobile);
 
@@ -185,11 +191,16 @@
                     $customerPhone = '-';
                 }
 
-                // Clean and resolve Customer Name (replace dummy placeholder for guest users)
+                // Clean and resolve Customer Name (replace dummy placeholder or guest user)
+                $registeredName = trim((string)(@$orderData->first_name . ' ' . @$orderData->last_name));
                 $isDummyName = empty($orderData->customer_name) || strtolower(trim($orderData->customer_name)) === 'dummy dummy';
-                $customerDisplayName = !$isDummyName 
-                    ? ucfirst($orderData->customer_name) 
-                    : (!empty($delInfo['name']) ? $delInfo['name'] . ' (Guest)' : 'Guest Customer');
+                $customerDisplayName = $isGuestUser
+                    ? 'Guest User'
+                    : (!empty($registeredName)
+                        ? ucfirst($registeredName)
+                        : (!$isDummyName
+                            ? ucfirst($orderData->customer_name)
+                            : (!empty($delInfo['name']) ? $delInfo['name'] . ' (Guest)' : 'Guest Customer')));
                 ?>
 
                 {{-- Direct Print Invoice Layout rendered inside Box --}}
@@ -224,7 +235,7 @@
                                     <div class="invoice-section-title">DELIVERY & CUSTOMER DETAILS</div>
                                     <div  style="margin: 0; line-height: 1.6;">
                                         <strong>Customer</strong> - {{ $customerDisplayName }}
-                                        @if(!empty($orderData->customer_email)) | <strong>Email</strong> - {{ $orderData->customer_email }} @endif<br>
+                                        @if(!empty($customerEmail)) | <strong>Email</strong> - {{ $customerEmail }} @endif<br>
                                         <strong>Phone</strong> - {{ $customerPhone }}<br>
                                         <div class="m-t-xs pt-xs" style="border-top: 2px dashed #e2e8f0;"></div>
                                         <strong>Recipient</strong> - {{ @$delInfo['name'] }} @if(!empty($delInfo['phone'])) ({{ $delInfo['phone'] }}) @endif<br>
@@ -254,8 +265,8 @@
                                         <strong>Address</strong> - {{ @$order_pickup_address ? implode(', ', @$order_pickup_address) : '-' }}<br>
                                         <strong>Customer</strong> - {{ $customerDisplayName }}<br>
                                         <strong>Phone</strong> - {{ $customerPhone }}
-                                        @if(!empty($orderData->customer_email))
-                                            <br><strong>Email</strong> - {{ $orderData->customer_email }}
+                                        @if(!empty($customerEmail))
+                                            <br><strong>Email</strong> - {{ $customerEmail }}
                                         @endif
                                     </p>
                                 @endif

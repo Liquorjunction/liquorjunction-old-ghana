@@ -92,12 +92,13 @@ class OrderController extends Controller
          DB::table('admin_notifications')-> where('order_id',$id)->update(['is_read' => 1]);
 
         $orderData = Order::leftJoin('main_users', 'main_users.id', '=', 'order.user_id')
+            ->leftJoin('guest_users', 'guest_users.id', '=', 'order.user_id')
             ->join('order_info', 'order_info.order_id', '=', 'order.id')
             ->join('order_status', 'order_status.id', '=', 'order.status')
             ->leftjoin('countries', 'countries.id', '=', 'order_info.country_id')
             ->leftjoin('transactions', 'transactions.order_id', '=', 'order.id')
             ->join('order_detail', 'order_detail.order_id', '=', 'order.id')
-            ->select('order.*', 'order_info.customer_name as customer_name', 'order_info.customer_email', 'order_info.delivery_fee as delivery_fee','order_info.reward_amount', 'order_info.order_from', 'order_info.customer_mobile as customer_mobile', 'countries.name as country_name', 'transactions.payment_type', 'transactions.trans_no', 'transactions.payment_status as payment_status', 'order_status.name as delivery_status', 'order_detail.variant_size', 'order_detail.variant_unit','order_detail.is_bogo', 'order_info.promocode_name', 'order_info.store_pickup_address', 'order_info.delivery_fee', 'main_users.first_name', 'main_users.last_name', 'main_users.email', 'main_users.phone', 'main_users.phone_code')->where('order.id', $id)->first();
+            ->select('order.*', 'order_info.customer_name as customer_name', 'order_info.customer_email', 'order_info.delivery_fee as delivery_fee','order_info.reward_amount', 'order_info.order_from', 'order_info.customer_mobile as customer_mobile', 'countries.name as country_name', 'transactions.payment_type', 'transactions.trans_no', 'transactions.payment_status as payment_status', 'order_status.name as delivery_status', 'order_detail.variant_size', 'order_detail.variant_unit','order_detail.is_bogo', 'order_info.promocode_name', 'order_info.store_pickup_address', 'order_info.delivery_fee', 'main_users.first_name', 'main_users.last_name', 'main_users.email', 'main_users.phone', 'main_users.phone_code', 'main_users.is_guest_user', 'guest_users.name as guest_name', 'guest_users.email as guest_email', 'guest_users.phone as guest_phone')->where('order.id', $id)->first();
 
             // Cancellation Detail
             $userName='';
@@ -165,6 +166,7 @@ class OrderController extends Controller
     public function print($id)
     {
         $orderData = Order::leftJoin('main_users', 'main_users.id', '=', 'order.user_id')
+            ->leftJoin('guest_users', 'guest_users.id', '=', 'order.user_id')
             ->join('order_info', 'order_info.order_id', '=', 'order.id')
             ->join('order_status', 'order_status.id', '=', 'order.status')
             ->leftjoin('countries', 'countries.id', '=', 'order_info.country_id')
@@ -264,6 +266,7 @@ class OrderController extends Controller
  
         // Send Invoice to Client
         $orderData = Order::leftJoin('main_users', 'main_users.id', '=', 'order.user_id')
+            ->leftJoin('guest_users', 'guest_users.id', '=', 'order.user_id')
         ->join('order_info', 'order_info.order_id', '=', 'order.id')
         ->join('order_status', 'order_status.id', '=', 'order.status')
         ->leftjoin('countries', 'countries.id', '=', 'order_info.country_id')
@@ -524,7 +527,7 @@ class OrderController extends Controller
         if ($columnIndex == 1) {
             $sort = 'order.order_id';
         } elseif ($columnIndex == 2) {
-            $sort = 'order_info.customer_name';
+            $sort = DB::raw("CASE WHEN order.client_type = 'guest' OR main_users.is_guest_user = 1 THEN 'Guest User' ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(main_users.first_name, ''), ' ', COALESCE(main_users.last_name, ''))), ''), order_info.customer_name) END");
         } elseif ($columnIndex == 3) {
             $sort = 'order_info.customer_mobile';
         } elseif ($columnIndex == 4) {
@@ -559,7 +562,7 @@ class OrderController extends Controller
             ->join('order_status', 'order_status.id', '=', 'order.order_status')
             ->leftjoin('countries', 'countries.id', '=', 'order_info.country_id')
             ->leftjoin('transactions', 'transactions.order_id', '=', 'order.id')
-            ->select('order.*', 'order_info.customer_name as customer_name', 'order_info.customer_mobile as customer_mobile','order_info.promocode_name' ,'countries.name as country_name', 'transactions.payment_type', 'transactions.payment_status as payment_status', 'order_status.name as delivery_status', 'order.client_type', 'main_users.is_guest_user')
+            ->select('order.*', 'order_info.customer_name as customer_name', 'order_info.customer_mobile as customer_mobile','order_info.promocode_name' ,'countries.name as country_name', 'transactions.payment_type', 'transactions.payment_status as payment_status', 'order_status.name as delivery_status', 'order.client_type', 'main_users.is_guest_user', 'main_users.first_name', 'main_users.last_name')
             // ->where('order.status', 1)
             ->whereIn('order.status', [1, 2]) 
             ->groupby('order.order_id');
@@ -638,7 +641,7 @@ class OrderController extends Controller
                     ->orWhere('order.payable_amount', 'like', '%' . $searchValue . '%')
                     ->orWhere('main_users.first_name', 'like', '%' . $searchValue . '%')
                     ->orWhere('order.order_id', 'like', '%' . $searchValue . '%')
-                    ->orWhere('order_info.customer_name', 'like', '%' . $searchValue . '%')
+                    ->orWhere(DB::raw("CASE WHEN order.client_type = 'guest' OR main_users.is_guest_user = 1 THEN 'Guest User' ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(main_users.first_name, ''), ' ', COALESCE(main_users.last_name, ''))), ''), order_info.customer_name) END"), 'like', '%' . $searchValue . '%')
                     ->orWhere('order_info.promocode_name', 'like', '%' . $searchValue . '%')
                     ->orWhere('order_info.customer_mobile', 'like', '%' . $searchValue . '%')
                     ->orWhere('order_status.name', 'like', '%' . $searchValue . '%')
@@ -873,7 +876,7 @@ class OrderController extends Controller
             $data_arr[] = array(
                 "checkbox" => '<label class="ui-check m-a-0"> <input type="checkbox" name="ids[]" value="' . $data->id . '" class="has-value" onchange="checkChange();" data-id="' . $data->id . '"><i class="dark-white"></i> <input class="form-control row_no has-value" name="row_ids[]" type="hidden" value="' . $data->id . '"> </label>',
                 "id" => isset($data->order_id) ? $data->order_id : '',
-                "customer_name" => isset($data->customer_name) ? ucfirst($data->customer_name) : '',
+                "customer_name" => ($data->client_type === 'guest' || $data->is_guest_user) ? 'Guest User' : (!empty(trim($data->first_name . ' ' . $data->last_name)) ? ucfirst(trim($data->first_name . ' ' . $data->last_name)) : (isset($data->customer_name) ? ucfirst($data->customer_name) : '')),
                 "user_type" => ($data->client_type === 'guest' || $data->is_guest_user) ? '<span class="badge badge-warning">Guest</span>' : '<span class="badge badge-success">Register</span>',
                 "customer_mobile" => !empty($data->customer_mobile) ? (str_starts_with($data->customer_mobile, '+') ? $data->customer_mobile : '+' . $data->customer_mobile) : '-',
                 "country_name" => isset($data->country_name) ? $data->country_name : '-',

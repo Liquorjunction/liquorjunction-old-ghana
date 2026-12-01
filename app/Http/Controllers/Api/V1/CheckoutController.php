@@ -1837,8 +1837,10 @@ class CheckoutController extends Controller
             $guest_country_id = $request->country_id ?? 1;
             $guest_region_id = $request->region_id;
             $guest_area_id = $request->area_id;
-            $guest_customer_name = $request->name ?? ($guestUser ? $guestUser->name : 'Guest User');
-            $guest_customer_mobile = $request->phone ?? ($guestUser ? $guestUser->phone : '');
+            $address_name = $request->name ?? ($guestUser ? $guestUser->name : 'Guest User');
+            $address_mobile = $request->phone ?? ($guestUser ? $guestUser->phone : '');
+            $guest_customer_name = ($guestUser && !empty($guestUser->name)) ? $guestUser->name : 'Guest User';
+            $guest_customer_mobile = ($guestUser && !empty($guestUser->phone)) ? $guestUser->phone : ($request->phone ?? '');
             $phonecode = $request->phonecode ?? ($request->phone_code ?? '233');
 
             $area = DB::table('area')->where('id', $guest_area_id)->where('status', 1)->first();
@@ -1868,12 +1870,12 @@ class CheckoutController extends Controller
                 return response()->json(new \App\Http\Resources\V1\SettingResource($result));
             }
 
-            $delivery_address = $guest_customer_name;
+            $delivery_address = $address_name;
             $delivery_address .= $request->address ? ',| ' . $request->address : '';
             $delivery_address .= $country ? ',| ' . $country->name : '';
             $delivery_address .= $region ? ',| ' . $region->title : '';
             $delivery_address .= ',| ' . $area->title;
-            $delivery_address .= $guest_customer_mobile ? ',| +' . $phonecode . ' ' . $guest_customer_mobile : '';
+            $delivery_address .= $address_mobile ? ',| +' . $phonecode . ' ' . $address_mobile : '';
             $delivery_address .= $request->city ? ',| ' . $request->city : '';
             $delivery_address .= $request->zip_code ? ',| ' . $request->zip_code : '';
             if (!empty($request->latitude)) {

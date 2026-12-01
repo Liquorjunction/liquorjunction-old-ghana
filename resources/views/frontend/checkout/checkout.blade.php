@@ -2226,6 +2226,7 @@
         }
     });
     function placeOrder() {
+        window.isPlacingOrder = true;
 
         var purchase_val = $("input[name='purchase_radio']:checked").val();
         var payment_method = $("input[name='payment-method']");
@@ -3821,6 +3822,7 @@
 
 <script>
     let hasMovedToCart = false;
+    window.isPlacingOrder = window.isPlacingOrder || false;
 
     // Detect reload (type = "reload")
     const navEntry = performance.getEntriesByType("navigation")[0];
@@ -3835,7 +3837,7 @@
         const alreadyMoved = sessionStorage.getItem('buyNowMoved') === 'true';
         const isInitialLoad = sessionStorage.getItem('buyNowInitialLoad') === 'false';
 
-        if (hasMovedToCart || alreadyMoved || isReload || !isInitialLoad) {
+        if (window.isPlacingOrder || hasMovedToCart || alreadyMoved || isReload || !isInitialLoad) {
             return;
         }
 
@@ -3850,12 +3852,13 @@
         }, 200);
     }
 
-    window.addEventListener('beforeunload', () => moveBuyNowToCartSafely('beforeunload'));
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') {
-            moveBuyNowToCartSafely('visibilitychange');
-        }
-    });
+    // Disabled auto-move of Buy Now product to cart on page leave/tab switch
+    // window.addEventListener('beforeunload', () => moveBuyNowToCartSafely('beforeunload'));
+    // document.addEventListener('visibilitychange', () => {
+    //     if (document.visibilityState === 'hidden') {
+    //         moveBuyNowToCartSafely('visibilitychange');
+    //     }
+    // });
 </script>
 
 <script>
