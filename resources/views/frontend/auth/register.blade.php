@@ -66,7 +66,7 @@
                                 <option value="{{ $value->phonecode }}">+{{ $value->phonecode }}</option>
                             @endforeach
                         </select>
-                        <input type="tel" id="phone" name="phone"
+                        <input type="tel" id="phone" name="phone" maxlength="15"
                             placeholder="{{ @Helper::language('enter_phone_number_place') }}">
                         <span id="phone-error" class="red-text"></span>
                     </div>
@@ -186,8 +186,7 @@
         }
 
         $('#phone').on("input", function() {
-            this.value = this.value.replace(/[^0-9\.]/g, '');
-            $(this).val($(this).val().replace(/^\s+/g, ''));
+            this.value = this.value.replace(/[^0-9]/g, '').slice(0, 15);
         });
 
         $('#age').on("input", function() {
