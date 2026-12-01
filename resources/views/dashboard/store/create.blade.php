@@ -66,15 +66,15 @@
                 
                 <div class="form-group row">
                     <label class="col-sm-3 form-control-label">{!! __('backend.store_contact_number') !!} <span class="valid_field">*</span></label>
-                    <div class="col-sm-2">
-                        <select style="font-size:15px !important;" name="phone_code" id="phone_code" class="form-control">
-                            @foreach ($countryData as $value)
-                            <option value="{{$value->phonecode}}">+{{$value->phonecode}}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-sm-7">
-                        <input type="text" name="contact_number" id="contact_number" maxlength="15" inputmode="numeric" pattern="[0-9]*" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeypress="return (event.charCode >= 48 && event.charCode <= 57)" class="form-control" placeholder="{!! __('backend.store_contact_number') !!}" value="">
+                    <div class="col-sm-9">
+                        <div class="input-group store-phone-group" style="display: flex; align-items: center; height: 42px; border: 1px solid #e5e7eb; border-radius: 50px; background: #fff; overflow: hidden;">
+                            <select name="phone_code" id="phone_code" class="form-control" style="width: 88px; height: 100%; border: none; box-shadow: none; outline: none; background-color: #f8fafc; background-image: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23475569%22 stroke-width=%222.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22><polyline points=%226 9 12 15 18 9%22/></svg>'); background-repeat: no-repeat; background-position: right 10px center; background-size: 12px; font-size: 14px; font-weight: 500; color: #334155; padding: 0 26px 0 14px; border-right: 1px solid #e5e7eb; border-radius: 0; flex-shrink: 0; appearance: none; -webkit-appearance: none; -moz-appearance: none; cursor: pointer;">
+                                @foreach ($countryData as $value)
+                                <option value="{{ $value->phonecode }}" {{ old('phone_code') == $value->phonecode ? 'selected' : '' }}>+{{ $value->phonecode }}</option>
+                                @endforeach
+                            </select>
+                            <input type="text" name="contact_number" id="contact_number" maxlength="15" inputmode="numeric" pattern="[0-9]*" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeypress="return (event.charCode >= 48 && event.charCode <= 57)" class="form-control" placeholder="{!! __('backend.store_contact_number') !!}" value="{{ old('contact_number') }}" style="height: 100%; border: none; box-shadow: none; outline: none; background: transparent; flex: 1; border-radius: 0; padding: 0 16px 0 12px;">
+                        </div>
                         <span class="help-block" id="errorMessageContactNumber" style="display:none">
                             <span style="color: red;display: none;" id="errorMsgContactNumber" class='validate'></span>
                         </span>
@@ -82,9 +82,9 @@
                 </div>
 
                 <div class="form-group row">
-                    <label class="col-sm-3 form-control-label">Email <span class="valid_field">*</span></label>
+                    <label class="col-sm-3 form-control-label">Email</label>
                     <div class="col-sm-9">
-                        <input type="email" name="email" id="email" class="form-control" placeholder="Store Email (e.g. sales@liquorjunction.co)" value="{{ old('email') }}" required>
+                        <input type="text" name="email" id="email" class="form-control" placeholder="Store Email (e.g. sales@liquorjunction.co)" value="{{ old('email') }}">
                         <span class="help-block" id="errorMessageEmail" style="display:none">
                             <span style="color: red;display: none;" id="errorMsgEmail" class='validate'></span>
                         </span>
@@ -110,6 +110,19 @@
                     <div class="col-sm-9">
                         <!-- Interactive Map Card with Center Pin -->
                         <div class="store-map-card" style="position: relative; width: 100%; height: 380px; border-radius: 12px; overflow: hidden; border: 1px solid #cbd5e1; box-shadow: 0 4px 12px rgba(0,0,0,0.06); background-color: #f8fafc;">
+                            <!-- Floating Map Search Input -->
+                            <div style="position: absolute; top: 12px; left: 12px; right: 62px; z-index: 10; max-width: 380px;">
+                                <div style="position: relative; display: flex; align-items: center; background: #fff; border-radius: 8px; border: 1px solid #cbd5e1; box-shadow: 0 2px 8px rgba(0,0,0,0.12);">
+                                    <i class="fa fa-search" style="position: absolute; left: 12px; color: #64748b; font-size: 14px; pointer-events: none;"></i>
+                                    <input type="text" id="map_search_input" class="form-control" placeholder="Search location on map..." autocomplete="off"
+                                           style="border: none; box-shadow: none; background: transparent; padding: 8px 34px 8px 34px; height: 38px; font-size: 13px; border-radius: 8px; width: 100%;">
+                                    <button type="button" id="map_search_clear" title="Clear search"
+                                            style="display: none; position: absolute; right: 8px; background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px; line-height: 1;">
+                                        <i class="fa fa-times"></i>
+                                    </button>
+                                </div>
+                            </div>
+
                             <!-- Floating Locate Me Button (GPS button) -->
                             <button type="button" class="btn btn-white shadow" id="btn_locate_me" 
                                     title="Locate Current Position" 
@@ -305,25 +318,33 @@
                     $("span[id^='errorMsg']").css("display", "none").empty();
                     try {
                         var erroJson = JSON.parse(errors.responseText);
+                        var firstErrorField = null;
                         for (var err in erroJson) {
                             var errMsg = erroJson[err][0];
                             if (err === "store_name") {
                                 $("#errorMessageStorename1").css("display", "block");
                                 $("#errorMsgStorename").css("display", "block").html(errMsg);
+                                if (!firstErrorField) firstErrorField = $('#store_name');
                             } else if (err === "contact_number") {
                                 $("#errorMessageContactNumber").css("display", "block");
                                 $("#errorMsgContactNumber").css("display", "block").html(errMsg);
+                                if (!firstErrorField) firstErrorField = $('#contact_number');
                             } else if (err === "email") {
                                 $("#errorMessageEmail").css("display", "block");
                                 $("#errorMsgEmail").css("display", "block").html(errMsg);
+                                if (!firstErrorField) firstErrorField = $('#email');
                             } else if (err === "address") {
                                 $("#errorMessageAddress1").css("display", "block");
                                 $("#errorMsgAddress").css("display", "block").html(errMsg);
                                 isStoreLocationAllowed = false;
-                                $('html, body').animate({
-                                    scrollTop: $('#address').offset().top - 120
-                                }, 300);
+                                if (!firstErrorField) firstErrorField = $('#address');
                             }
+                        }
+                        if (firstErrorField && firstErrorField.length) {
+                            $('html, body').animate({
+                                scrollTop: firstErrorField.offset().top - 120
+                            }, 300);
+                            firstErrorField.focus();
                         }
                     } catch (e) {
                         console.error("Error parsing response", e);
@@ -526,7 +547,8 @@
                             if (/^[A-Z0-9]{4,8}\+[A-Z0-9]{2,4}$/.test(bestAddress.trim()) && results[1] && results[1].formatted_address) {
                                 bestAddress = bestAddress + ', ' + results[1].formatted_address;
                             }
-                            $('#address').val(bestAddress);
+                            $('#map_search_input').val(bestAddress);
+                            $('#map_search_clear').show();
 
                             resolveLocationCountry(results, cLat, cLng, bestAddress, function(countryInfo, resolvedAddress) {
                                 handleStoreServiceability(countryInfo, $('#address').val());
@@ -550,14 +572,14 @@
                 }
             });
 
-            // Setup Autocomplete on the main Address input field
-            var addrInput = document.getElementById('address');
-            if (addrInput) {
-                var addrAutocomplete = new google.maps.places.Autocomplete(addrInput);
-                addrAutocomplete.bindTo('bounds', storeMap);
+            // Setup Autocomplete on the Map Search input field (Address field does not move the map)
+            var mapSearchInput = document.getElementById('map_search_input');
+            if (mapSearchInput) {
+                var mapAutocomplete = new google.maps.places.Autocomplete(mapSearchInput);
+                mapAutocomplete.bindTo('bounds', storeMap);
 
-                google.maps.event.addListener(addrAutocomplete, 'place_changed', function() {
-                    var place = addrAutocomplete.getPlace();
+                google.maps.event.addListener(mapAutocomplete, 'place_changed', function() {
+                    var place = mapAutocomplete.getPlace();
                     if (!place || !place.geometry) return;
 
                     var pLat = place.geometry.location.lat();
@@ -579,8 +601,8 @@
                     });
                 });
 
-                // Prevent form submit on Enter in address field and geocode
-                $('#address').on('keydown', function(e) {
+                // Prevent form submit on Enter in map search field and geocode
+                $('#map_search_input').on('keydown', function(e) {
                     if (e.keyCode === 13) {
                         e.preventDefault();
                         var query = $(this).val();
@@ -598,17 +620,12 @@
                                     $('#property_longitude').val(rLng.toFixed(7));
                                     $('#badge_lat').text(rLat.toFixed(4));
                                     $('#badge_lng').text(rLng.toFixed(4));
-                                    if (results[0].formatted_address) {
-                                        $('#address').val(results[0].formatted_address);
-                                    }
 
                                     resolveLocationCountry(results, rLat, rLng, results[0].formatted_address || query, function(countryInfo, resolvedAddress) {
                                         handleStoreServiceability(countryInfo, resolvedAddress);
                                     });
                                 } else {
                                     $('#map_status_text').html('<span class="text-muted"><i class="fa fa-info-circle"></i> Drag map to set pin or search location in ' + allowedNamesStr + '</span>');
-                                    $('#errorMessageAddress1').show();
-                                    $('#errorMsgAddress').show().text('Location not found. Please try another search.');
                                 }
                             });
                         }
@@ -616,19 +633,17 @@
                     }
                 });
 
-                // Fallback: If address is entered manually and field loses focus, geocode it
-                $('#address').on('blur', function() {
-                    var query = $(this).val().trim();
-                    if (query && storeGeocoder) {
-                        storeGeocoder.geocode({ address: query }, function(results, status) {
-                            if (status === google.maps.GeocoderStatus.OK && results && results.length) {
-                                var loc = results[0].geometry.location;
-                                resolveLocationCountry(results, loc.lat(), loc.lng(), results[0].formatted_address || query, function(countryInfo, resolvedAddress) {
-                                    handleStoreServiceability(countryInfo, resolvedAddress);
-                                });
-                            }
-                        });
+                $('#map_search_input').on('input', function() {
+                    if ($(this).val().length > 0) {
+                        $('#map_search_clear').show();
+                    } else {
+                        $('#map_search_clear').hide();
                     }
+                });
+
+                $('#map_search_clear').on('click', function() {
+                    $('#map_search_input').val('').focus();
+                    $(this).hide();
                 });
             }
 

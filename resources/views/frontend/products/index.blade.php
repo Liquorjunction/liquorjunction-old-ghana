@@ -67,12 +67,16 @@
         position: sticky;
         top: 90px;
         max-height: calc(100vh - 110px);
+        overflow: hidden;
+    }
+    .faceted-sidebar-card .faceted-filter-widget {
+        max-height: calc(100vh - 112px);
         overflow-y: auto;
     }
-    .faceted-sidebar-card::-webkit-scrollbar {
+    .faceted-sidebar-card .faceted-filter-widget::-webkit-scrollbar {
         width: 4px;
     }
-    .faceted-sidebar-card::-webkit-scrollbar-thumb {
+    .faceted-sidebar-card .faceted-filter-widget::-webkit-scrollbar-thumb {
         background: #dcdcdc;
         border-radius: 4px;
     }
@@ -434,20 +438,25 @@
     /* Price Slider Styling */
     .price-display-tag {
         background: #fbfbfb;
-        padding: 8px 12px;
+        padding: 6px 8px;
         border-radius: 6px;
         border: 1px solid #ebebeb;
         margin-bottom: 12px;
+        flex-wrap: nowrap;
+        gap: 4px;
+        overflow: hidden;
     }
     .price-val {
-        font-size: 14px;
+        font-size: 10.5px;
         font-weight: 700;
         color: var(--lj-black);
+        white-space: nowrap;
     }
     .price-sep {
-        font-size: 12px;
+        font-size: 9px;
         color: var(--lj-muted);
         text-transform: uppercase;
+        flex-shrink: 0;
     }
 
     .range-slider-box {
@@ -516,7 +525,7 @@
         align-items: center;
         border: 1px solid #dcdcdc;
         border-radius: 6px;
-        padding: 2px 6px;
+        padding: 2px 4px;
         background: #ffffff;
         height: 32px;
         box-sizing: border-box;
@@ -527,9 +536,9 @@
         box-shadow: 0 0 0 2px rgba(251, 181, 22, 0.2);
     }
     .input-with-sym span {
-        font-size: 11px;
+        font-size: 9px;
         color: var(--lj-muted);
-        margin-right: 3px;
+        margin-right: 1px;
         white-space: nowrap;
         flex-shrink: 0;
         user-select: none;
@@ -539,7 +548,7 @@
         min-width: 0;
         border: none;
         outline: none;
-        font-size: 12px;
+        font-size: 10px;
         font-weight: 600;
         color: var(--lj-black);
         padding: 0;
@@ -656,9 +665,31 @@
     .active-pills-slider.swiper {
         flex: 1;
         min-width: 0;
-        overflow: hidden;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
         padding: 2px 0;
         margin: 0 4px;
+        cursor: grab;
+    }
+    .active-pills-slider.swiper::-webkit-scrollbar {
+        display: none;
+    }
+    .active-pills-slider.swiper.is-dragging {
+        cursor: grabbing;
+    }
+    .active-pills-slider.fade-right {
+        -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+        mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+    }
+    .active-pills-slider.fade-left {
+        -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+        mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+    }
+    .active-pills-slider.fade-left.fade-right {
+        -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+        mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
     }
     .active-pills-slider .swiper-wrapper {
         display: flex;
@@ -702,7 +733,7 @@
     .active-pills-track {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
     }
     .filter-chip {
         display: inline-flex;
@@ -713,6 +744,8 @@
         color: #242424;
         font-size: 11.5px;
         font-weight: 500;
+        user-select: none;
+        -webkit-user-select: none;
         padding: 3px 8px 3px 10px;
         border-radius: 14px;
         flex-shrink: 0;
@@ -1395,9 +1428,21 @@
             if (sMin) minVal = parseFloat(sMin.value);
         }
 
-        if (val <= minVal + 1) {
-            val = minVal + 1;
-            el.value = val;
+        var maxLimit = parseFloat(el.max);
+        var minLimit = parseFloat(el.min);
+
+        if (val <= minVal) {
+            var newMin = Math.max(minLimit, val - 1);
+            window.currentMinPrice = newMin;
+            if ($) {
+                $('.slider-min-input, #slider-min').val(newMin);
+                $('.num-input-min, #num-input-min').val(newMin);
+                $('.price-display-min, #price-display-min').text(window.currencySymbol + newMin.toFixed(2));
+            }
+            if (val <= minLimit) {
+                val = minLimit + 1;
+                el.value = val;
+            }
         }
 
         window.currentMaxPrice = val;
@@ -1788,7 +1833,7 @@
         var keyword = $('#keyword').val() || '';
 
         var minPrice = (window.currentMinPrice !== null && window.currentMinPrice > window.globalCatalogMin) ? window.currentMinPrice : null;
-        var maxPrice = (window.currentMaxPrice !== null && window.currentMaxPrice < window.globalCatalogMax) ? window.currentMaxPrice : null;
+        var maxPrice = (window.currentMaxPrice !== null && window.currentMaxPrice != window.globalCatalogMax) ? window.currentMaxPrice : null;
 
         return {
             categories: categories,
@@ -2111,37 +2156,86 @@
 
     window.pillsSwiperInstance = null;
 
-    window.initOrUpdatePillsSlider = function() {
-        if (typeof Swiper === 'undefined') return;
-
+    window.updatePillsNavState = function() {
         var sliderEl = document.querySelector('.active-pills-slider');
         if (!sliderEl) return;
 
-        if (window.pillsSwiperInstance) {
-            window.pillsSwiperInstance.update();
-            return;
+        var prevBtn = document.querySelector('.pills-swiper-prev');
+        var nextBtn = document.querySelector('.pills-swiper-next');
+        var maxScroll = sliderEl.scrollWidth - sliderEl.clientWidth;
+        var hasOverflow = maxScroll > 2;
+        var atStart = sliderEl.scrollLeft <= 1;
+        var atEnd = sliderEl.scrollLeft >= maxScroll - 1;
+
+        sliderEl.classList.toggle('fade-left', hasOverflow && !atStart);
+        sliderEl.classList.toggle('fade-right', hasOverflow && !atEnd);
+
+        if (prevBtn) {
+            prevBtn.classList.toggle('swiper-button-lock', !hasOverflow);
+            prevBtn.classList.toggle('swiper-button-disabled', !hasOverflow || atStart);
+            prevBtn.disabled = !hasOverflow || atStart;
+            prevBtn.setAttribute('aria-disabled', (!hasOverflow || atStart) ? 'true' : 'false');
+        }
+        if (nextBtn) {
+            nextBtn.classList.toggle('swiper-button-lock', !hasOverflow);
+            nextBtn.classList.toggle('swiper-button-disabled', !hasOverflow || atEnd);
+            nextBtn.disabled = !hasOverflow || atEnd;
+            nextBtn.setAttribute('aria-disabled', (!hasOverflow || atEnd) ? 'true' : 'false');
+        }
+    };
+
+    window.initOrUpdatePillsSlider = function() {
+        var sliderEl = document.querySelector('.active-pills-slider');
+        if (!sliderEl) return;
+
+        if (!sliderEl.dataset.nativeScrollInit) {
+            sliderEl.dataset.nativeScrollInit = '1';
+
+            var prevBtn = document.querySelector('.pills-swiper-prev');
+            var nextBtn = document.querySelector('.pills-swiper-next');
+
+            if (prevBtn) {
+                prevBtn.addEventListener('click', function() {
+                    sliderEl.scrollBy({ left: -200, behavior: 'smooth' });
+                });
+            }
+            if (nextBtn) {
+                nextBtn.addEventListener('click', function() {
+                    sliderEl.scrollBy({ left: 200, behavior: 'smooth' });
+                });
+            }
+
+            sliderEl.addEventListener('scroll', window.updatePillsNavState, { passive: true });
+            window.addEventListener('resize', window.updatePillsNavState, { passive: true });
+
+            // Drag-to-scroll with mouse
+            var isDown = false;
+            var startX = 0;
+            var scrollStart = 0;
+
+            sliderEl.addEventListener('mousedown', function(e) {
+                if (e.button !== 0 || e.target.closest('.chip-remove')) return;
+                isDown = true;
+                startX = e.pageX;
+                scrollStart = sliderEl.scrollLeft;
+                sliderEl.classList.add('is-dragging');
+            });
+
+            window.addEventListener('mousemove', function(e) {
+                if (!isDown) return;
+                e.preventDefault();
+                var dx = e.pageX - startX;
+                sliderEl.scrollLeft = scrollStart - dx;
+            });
+
+            window.addEventListener('mouseup', function() {
+                if (!isDown) return;
+                isDown = false;
+                sliderEl.classList.remove('is-dragging');
+            });
         }
 
-        window.pillsSwiperInstance = new Swiper('.active-pills-slider', {
-            slidesPerView: 'auto',
-            spaceBetween: 8,
-            freeMode: {
-                enabled: true,
-                sticky: false,
-                momentumBounce: true,
-            },
-            grabCursor: true,
-            mousewheel: {
-                forceToAxis: true,
-            },
-            navigation: {
-                nextEl: '.pills-swiper-next',
-                prevEl: '.pills-swiper-prev',
-            },
-            watchOverflow: true,
-            observer: true,
-            observeParents: true,
-        });
+        window.updatePillsNavState();
     };
 
     // Active Pills Render

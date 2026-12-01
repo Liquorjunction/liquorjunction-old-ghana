@@ -823,7 +823,7 @@
                                             <option value="233" selected>+233</option>
                                         @endif
                                     </select>
-                                    <input type="tel" name="guest_phone" id="guest_phone" placeholder="{{ @Helper::language('enter_phone_number_place') }}" value="{{ session('guest_phone', '') }}" required>
+                                    <input type="tel" name="guest_phone" id="guest_phone" placeholder="{{ @Helper::language('enter_phone_number_place') }}" value="{{ session('guest_phone', '') }}" maxlength="15" oninput="this.value = this.value.replace(/\D+/g, '')" required>
                                 </div>
                                 <span class="error red-text" id="guest_phone_error"></span>
                             </div>
@@ -2510,9 +2510,11 @@
                         return false;
                     }
                     if (response.type === 'guest_email') {
-                        $('#guest_email_error').text(response.message);
+                        // $('#guest_email_error').text(response.message);
                         var $gBox = $('#guest_email');
-                        if ($gBox.length) {
+                        if (response.already_registered && typeof openInlineLoginModal === 'function') {
+                            openInlineLoginModal($gBox.val().trim(), response.message);
+                        } else if ($gBox.length) {
                             $('html, body').animate({
                                 scrollTop: $gBox.offset().top - 120
                             }, 500);
@@ -2520,9 +2522,11 @@
                         return false;
                     }
                     if (response.type === 'guest_phone') {
-                        $('#guest_phone_error').text(response.message);
+                        // $('#guest_phone_error').text(response.message);
                         var $gBox = $('#guest_phone');
-                        if ($gBox.length) {
+                        if (response.already_registered && typeof openInlineLoginModal === 'function') {
+                            openInlineLoginModal($gBox.val().trim(), response.message);
+                        } else if ($gBox.length) {
                             $('html, body').animate({
                                 scrollTop: $gBox.offset().top - 120
                             }, 500);
@@ -4206,9 +4210,7 @@
             return;
         }
         $('#guest_email_error').text('');
-        if (emailVal !== lastCheckedGuestEmail) {
-            checkCustomerAccount({ email: emailVal });
-        }
+        checkCustomerAccount({ email: emailVal });
     });
 
     $(document).on('input', '#guest_email', function() {
@@ -4231,9 +4233,7 @@
             return;
         }
         $('#guest_phone_error').text('');
-        if (phoneVal !== lastCheckedGuestPhone) {
-            checkCustomerAccount({ phone: phoneVal });
-        }
+        checkCustomerAccount({ phone: phoneVal });
     });
 
     $(document).on('input', '#guest_phone', function() {

@@ -52,10 +52,8 @@
         if (!filters || typeof filters !== 'object') return;
 
         $.each(filters, function(id, val) {
-            var $el = $('#' + id);
-            if (!$el.length) {
-                $el = $('[name="' + id + '"]');
-            }
+            var el = document.getElementById(id);
+            var $el = el ? $(el) : $('[name="' + String(id).replace(/"/g, '\\"') + '"]');
             if ($el.length && val !== null && val !== undefined) {
                 var type = ($el.attr('type') || '').toLowerCase();
                 if (type === 'checkbox' || type === 'radio') {
@@ -65,9 +63,9 @@
                 }
 
                 // Automatically keep corresponding hidden export inputs in sync
-                var $export = $('#export_' + id);
-                if ($export.length) {
-                    $export.val(val ? String(val).toLowerCase() : '');
+                var exportEl = document.getElementById('export_' + id);
+                if (exportEl) {
+                    $(exportEl).val(val ? String(val).toLowerCase() : '');
                 }
             }
         });

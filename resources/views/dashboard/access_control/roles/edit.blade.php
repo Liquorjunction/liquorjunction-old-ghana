@@ -88,7 +88,7 @@ div#roles_info {
             </table>
             <div class="form-group row m-t-md">
                <div class="col-sm-12" style="margin-left:11px;">                  
-                  <button type="submit" id="save-settings-btn" class="btn primary m-a"> <i class="material-icons"></i> Update</button>
+                  <button type="submit" id="save-settings-btn" class="btn btn-primary m-t"> <i class="material-icons"></i> Update</button>
                   <a href="{{ route('roles') }}" class="btn btn-default ">
                      <i class="material-icons">
                          &#xe5cd;</i> {!! __('backend.cancel') !!}

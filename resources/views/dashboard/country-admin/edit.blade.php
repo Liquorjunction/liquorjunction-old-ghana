@@ -73,7 +73,7 @@
     </div>
     <div class="modal-footer">
         <input type="hidden" name="customer_id" id="customer_id" value="{{ @$customerData->id }}">
-        <button type="submit" class="btn btn-default btn btn-primary"><i class="material-icons">&#xe31b;</i> Update</button>
+        <button type="submit" class="btn btn-primary m-t"><i class="material-icons">&#xe31b;</i> Update</button>
         <button type="button" class="btn btn-default" data-dismiss="modal"><i class="material-icons">&#xe5cd;</i> Close</button>
     </div>
 </form>

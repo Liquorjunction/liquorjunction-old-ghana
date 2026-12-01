@@ -182,7 +182,7 @@ class RegionController extends Controller
 
             if ($region_id) {
                 $editData = Region::where('id', $region_id)->where('status', '!=', 2)->first();
-                $countryData = Country::where('status', '!=', 2)->orderby('name', 'ASC')->get();
+                $countryData = Country::where('status', 1)->orderby('name', 'ASC')->get();
                 $html = view('dashboard.region.edit', ['editData' => $editData, 'countryData' => $countryData])->render();
 
                 return response()->json(['success' => true, 'html' => $html]);

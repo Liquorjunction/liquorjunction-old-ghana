@@ -649,6 +649,78 @@ class HomeController extends Controller
         $productDataFilter = $productDataFilter->where('product_name', 'LIKE', '%'.$keyword.'%')->take(12)->get();
         $productCount = $productQueryForCount->where('product_name', 'LIKE', '%'.$keyword.'%')->count();
 
+        $today = Carbon::now()->toDateString();
+        $activeOffers = Offers::where('status', 1)
+            ->where(function ($q) use ($today) {
+                $q->whereNull('start_date')->orWhereDate('start_date', '<=', $today);
+            })
+            ->whereDate('expiry_date', '>=', $today)
+            ->orderByDesc('dis_amount')
+            ->orderByDesc('id')
+            ->get();
+
+        $activeBogos = Bogo::where('status', 1)
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today)
+            ->orderByDesc('id')
+            ->get();
+
+        foreach ($productDataFilter as $product) {
+            $product->offer_status = false;
+            $product->bogo_status = false;
+            $product->offer_type = null;
+            $product->discount_amount = 0;
+
+            $isBogo = $activeBogos->first(function ($bogo) use ($product) {
+                if (!empty($bogo->product_id)) {
+                    return $bogo->product_id == $product->id;
+                } elseif (!empty($bogo->subcategory_id)) {
+                    if (!empty($bogo->category_id) && $bogo->category_id != $product->category_id) {
+                        return false;
+                    }
+                    return $bogo->subcategory_id == $product->subcategory_id;
+                } elseif (!empty($bogo->category_id)) {
+                    return $bogo->category_id == $product->category_id;
+                } elseif (!empty($bogo->brand_id)) {
+                    return $bogo->brand_id == $product->brand_id;
+                }
+                return false;
+            });
+
+            if ($isBogo) {
+                $product->bogo_status = true;
+                continue;
+            }
+
+            $firstVariant = $product->get_product_variants->first();
+            $variantPrice = $firstVariant ? floatval($firstVariant->variant_price) : 0;
+
+            $matchedOffer = $activeOffers->first(function ($offer) use ($product, $variantPrice) {
+                if ($offer->offer_type === 'flat' && $variantPrice <= floatval($offer->dis_amount)) {
+                    return false;
+                }
+                if (!empty($offer->product_id)) {
+                    return $offer->product_id == $product->id;
+                } elseif (!empty($offer->subcategory_id)) {
+                    if (!empty($offer->category_id) && $offer->category_id != $product->category_id) {
+                        return false;
+                    }
+                    return $offer->subcategory_id == $product->subcategory_id;
+                } elseif (!empty($offer->category_id)) {
+                    return $offer->category_id == $product->category_id;
+                } elseif (!empty($offer->brand_id)) {
+                    return $offer->brand_id == $product->brand_id;
+                }
+                return false;
+            });
+
+            if ($matchedOffer) {
+                $product->offer_status = true;
+                $product->offer_type = $matchedOffer->offer_type;
+                $product->discount_amount = $matchedOffer->dis_amount;
+            }
+        }
+
         $data = compact('categoryData','subcategoryData','productDataFilter','settings','productCount','keyword');
         return view('frontend.searching', $data)->render();
 

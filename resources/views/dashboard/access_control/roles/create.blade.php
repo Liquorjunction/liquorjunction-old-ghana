@@ -34,7 +34,7 @@ div#roles_info {
       </div> 
       <form action="{{route('role.store.permission')}}" method="POST">
          @CSRF      
-         <button type="submit" id="save-settings-btn" class="btn primary m-a pull-right"> <i class="material-icons"></i> Save</button>
+         <button type="submit" id="save-settings-btn" class="btn btn-primary m-t pull-right"> <i class="material-icons"></i> Save</button>
          <div class="p-a-md">
         <h5>Create Role</h5>
     </div>

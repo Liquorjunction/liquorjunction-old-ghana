@@ -208,8 +208,8 @@
                                     @if(!empty($orderData->trans_no))
                                         <br><strong>Transaction ID</strong> - <code>{{ $orderData->trans_no }}</code>
                                     @endif
-                                    @if ($orderData->order_status == 4 && !empty($userName))
-                                        <br><span class="text-danger"><strong>Cancelled By:</strong> {{ $userName }}</span>
+                                    @if ($orderData->order_status == 4 && (!empty($userName) || !empty($orderData->cancelled_by)))
+                                        <br><span class="text-danger"><strong>Cancelled By:</strong> {{ $userName }}@if(!empty($orderData->cancelled_by)) ({{ $orderData->cancelled_by }})@endif</span>
                                     @endif
                                     @if(!empty($orderData->note))
                                         <br><strong>Note:</strong> "{{ $orderData->note }}"

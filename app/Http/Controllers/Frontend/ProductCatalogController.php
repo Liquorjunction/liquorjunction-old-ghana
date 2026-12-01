@@ -126,7 +126,7 @@ class ProductCatalogController extends Controller
         $total_product_count = (clone $productsQuery)->count('p.id');
 
         // Pagination limit
-        $limit = 16;
+        $limit = 18;
         $offset = intval($request->get('offset', 0));
         
         // Pluck 16 matching product IDs (ultra-fast indexed scan)
@@ -239,12 +239,16 @@ class ProductCatalogController extends Controller
             $category_ids = SubCategories::whereIn('id', $subcategory_ids)->pluck('category_id')->unique()->filter()->values()->toArray();
         }
 
-        $reqMin = $request->filled('min_price') && is_numeric($request->min_price) ? floatval($request->min_price) : null;
-        $reqMax = $request->filled('max_price') && is_numeric($request->max_price) ? floatval($request->max_price) : null;
+        $reqMin = $request->filled('min_price') && is_numeric($request->min_price) ? max(0, floatval($request->min_price)) : null;
+        $reqMax = $request->filled('max_price') && is_numeric($request->max_price) ? max(0, floatval($request->max_price)) : null;
+
+        if ($reqMin !== null && $reqMax !== null && $reqMin > $reqMax) {
+            $reqMin = $reqMax;
+        }
 
         // Only register price filter if user adjusted beyond the catalog extremes
         $min_price = ($reqMin !== null && $reqMin > $catalogMinPrice) ? $reqMin : null;
-        $max_price = ($reqMax !== null && $reqMax < $catalogMaxPrice) ? $reqMax : null;
+        $max_price = ($reqMax !== null && $reqMax != $catalogMaxPrice) ? $reqMax : null;
 
         $rawRatings = $this->normalizeArray($request->get('ratings', $request->get('rating')));
         $ratings = array_values(array_unique(array_filter(array_map('intval', $rawRatings), function($r) {
@@ -1061,12 +1065,12 @@ class ProductCatalogController extends Controller
 
         // Price pill (ONLY show if user actually adjusted the price slider away from bounds)
         $hasPriceFilter = ($filters['min_price'] !== null && $filters['min_price'] > $catalogMinPrice) 
-                       || ($filters['max_price'] !== null && $filters['max_price'] < $catalogMaxPrice);
+                       || ($filters['max_price'] !== null && $filters['max_price'] != $catalogMaxPrice);
 
         if ($hasPriceFilter) {
             $curr = Helper::Settings('currency_symbol') ?: 'GH₵';
             $minVal = $filters['min_price'] !== null ? $filters['min_price'] : $catalogMinPrice;
-            $maxVal = $filters['max_price'] !== null ? $filters['max_price'] : $catalogMaxPrice;
+            $maxVal = $filters['max_price'] !== null ? $filters['max_price'] : max($catalogMaxPrice, $minVal);
             $pills[] = [
                 'type' => 'price',
                 'id' => 'price',

@@ -246,7 +246,7 @@ class CustomerController extends Controller
             $customerData = MainUser::where('id',$customer_id)->where('status','!=',2)->first();
             if(!empty($customerData))
             {
-                $phonecode = Country::where('status','!=',2)
+                $phonecode = Country::where('status', 1)
                             ->orderBy('phonecode','ASC')
                             ->get();    
                 $html =  view('dashboard.customer.edit')->with(['customerData' => $customerData,'phonecode' => $phonecode])->render();
@@ -260,7 +260,7 @@ class CustomerController extends Controller
     {
         $customer_id = $id;
        $customerData = MainUser::leftjoin('countries','countries.phonecode','=','main_users.phone_code')->select('main_users.*','countries.phonecode as phonecode')->where('main_users.id',$customer_id)->where('main_users.status','!=',2)->first();
-       $phonecode = Country::where('status','!=',2)->get();
+       $phonecode = Country::where('status', 1)->orderBy('phonecode', 'ASC')->get();
         // echo "<pre>";print_r($customerData->toArray());exit();
         return view('dashboard.customer.show', compact('customerData'));
     }

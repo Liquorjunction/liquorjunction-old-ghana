@@ -453,7 +453,7 @@ class CMSController extends Controller
         $pageInfo = Cms::find(28);
         $stores = StoreDetails::with(['timings'])
             ->where('status', 1)
-            ->orderBy('id', 'ASC')
+            ->orderBy('id', 'DESC')
             ->get();
         return view("frontend.cms.our_shops.our_shop", compact('pageInfo', 'stores'));
     }

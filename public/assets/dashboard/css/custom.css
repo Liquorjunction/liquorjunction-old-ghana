@@ -1849,3 +1849,25 @@ body.modal-open #aside.app-aside {
     z-index: 1030 !important;
 }
 
+/* Consistent button design across all admin panel form pages & modals */
+body button[type="submit"].btn,
+body input[type="submit"].btn,
+body a.btn.btn-default,
+body .modal-footer button.btn,
+body .modal-footer a.btn {
+    border-radius: 50px !important;
+    padding: 8px 18px !important;
+    font-size: 14px !important;
+    line-height: 1.4 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    vertical-align: middle !important;
+}
+
+.modal-footer button.m-t,
+.modal-footer a.m-t {
+    margin-top: 0 !important;
+}
+
+

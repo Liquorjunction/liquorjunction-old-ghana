@@ -1734,6 +1734,16 @@ class CheckoutController extends Controller
                 ]);
             }
 
+            $existingCheck = app(\App\Services\GuestUserService::class)->checkExistingUser($guestEmail, $guestPhone);
+            if (!empty($existingCheck['exists'])) {
+                return response()->json([
+                    'error'              => true,
+                    'already_registered' => true,
+                    'message'            => $existingCheck['message'],
+                    'type'               => !empty($existingCheck['email_exists']) ? 'guest_email' : 'guest_phone',
+                ]);
+            }
+
             if (!empty($guestEmail)) session()->put('guest_email', $guestEmail);
             if (!empty($guestPhone)) session()->put('guest_phone', $guestPhone);
             if (!empty($guestName)) session()->put('guest_name', $guestName);

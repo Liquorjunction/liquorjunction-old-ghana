@@ -67,16 +67,12 @@ static function getUserCartItems()
         $carts = \DB::table('cart')
             ->leftJoin('product', 'product.id', '=', 'cart.product_id')
             ->leftJoin('product_variants', 'product_variants.id', '=', 'cart.product_variant_id')
-            ->leftJoin('product_image', function ($join) {
-                $join->on('product_image.product_id', '=', 'product.id')
-                     ->where('product_image.status', 1);
-            })
             ->select(
                 'cart.*',
                 'product.product_name',
                 'product_variants.variant_price',
                 'product_variants.variant_discounted_price',
-                'product_image.image'
+                \DB::raw('(SELECT image FROM product_image WHERE product_id = product.id AND status = 1 ORDER BY id ASC LIMIT 1) as image')
             )
             ->where('cart.user_id', $user->id)
             ->where('cart.status', 1)

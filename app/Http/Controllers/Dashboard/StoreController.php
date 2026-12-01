@@ -65,7 +65,10 @@ class StoreController extends Controller
     public function create()
     {
         $categories = Categories::where('status', 1)->orderby('title', 'ASC')->get();
-        $countryData = Country::where('status', '!=', 2)->orderBy('phonecode', 'ASC')->get();    
+        $countryData = Country::where('status', 1)->orderBy('phonecode', 'ASC')->get();
+        if ($countryData->isEmpty()) {
+            $countryData = Country::where('status', '!=', 2)->orderBy('phonecode', 'ASC')->get();
+        }
         $settings = Setting::find(1);
         $countryConfig = $this->getAllowedCountriesConfig();
         $allowedCountryCodes = $countryConfig['allowedCountryCodes'];
@@ -165,7 +168,7 @@ class StoreController extends Controller
             'store_name' => 'required|max:60',
             'address' => 'required',
             'contact_number' => 'required|regex:/^[0-9]{8,15}$/',
-            'email' => 'required|email|max:150'
+            'email' => 'nullable|email|max:150'
         ],
         [            
             'store_name.max'=> "The store name should not be greater than 60 characters.",
@@ -287,7 +290,7 @@ class StoreController extends Controller
                 'store_name' => 'required|max:60',
                 'address' => 'required',
                 'contact_number' => 'required|regex:/^[0-9]{8,15}$/',
-                'email' => 'required|email|max:150'
+                'email' => 'nullable|email|max:150'
             ],
             [
                 'store_name.max'=> "The store name should not be greater than 60 characters.",
@@ -302,7 +305,7 @@ class StoreController extends Controller
                 'store_name' => 'required|max:60',
                 'address' => 'required',
                 'contact_number' => 'required|regex:/^[0-9]{8,15}$/',
-                'email' => 'required|email|max:150'
+                'email' => 'nullable|email|max:150'
             ],
             [
                 'store_name.max'=> "The store name should not be greater than 60 characters.",
@@ -321,7 +324,10 @@ class StoreController extends Controller
         $store_id = $id;
 
         $StoreDetails = DB::table('store_details')->where('id', $store_id)->first();
-        $countryData = Country::where('status', '!=', 2)->orderBy('phonecode', 'ASC')->get(); 
+        $countryData = Country::where('status', 1)->orderBy('phonecode', 'ASC')->get();
+        if ($countryData->isEmpty()) {
+            $countryData = Country::where('status', '!=', 2)->orderBy('phonecode', 'ASC')->get();
+        }
         $StoreTimingWeek = DB::table('store_timing_week')->leftjoin('week_list', 'week_list.id', '=', 'store_timing_week.week_id')->select('store_timing_week.*', 'week_list.name', 'week_list.week_name')->where('store_timing_week.store_id', $store_id)->get();
         $countryConfig = $this->getAllowedCountriesConfig();
         $allowedCountryCodes = $countryConfig['allowedCountryCodes'];

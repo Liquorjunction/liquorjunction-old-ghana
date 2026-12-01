@@ -84,7 +84,7 @@
             </div>
 
             {{-- Direct Numeric Input Fields --}}
-            <div class="price-inputs-row d-flex gap-2">
+            <div class="price-inputs-row d-flex gap-1">
                 <div class="price-input-col flex-fill">
                     <label class="price-input-label">Min</label>
                     <div class="input-with-sym">

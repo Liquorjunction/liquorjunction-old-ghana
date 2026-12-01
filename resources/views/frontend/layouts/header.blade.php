@@ -710,7 +710,11 @@ if ($user_id) {
                                             @endif
                                         </div>
                                         <div style="padding:15px; border-top:1px solid #eee; background:#fafafa; border-bottom-left-radius:20px; border-bottom-right-radius:20px;">
-                                            <a href="{{ route('cart') }}" class="solid-button w-100">Go To Cart</a>
+                                            @if(!empty($cartItems) && count($cartItems) > 0)
+                                                <a href="{{ route('cart') }}" id="cart-dropdown-action-btn" class="solid-button w-100">Go To Cart</a>
+                                            @else
+                                                <a href="{{ url('/products') }}" id="cart-dropdown-action-btn" class="solid-button w-100">Add Items</a>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>
@@ -818,6 +822,17 @@ if ($user_id) {
                                     html = '<div class="text-center py-4" style="color:#888;">Your cart is empty.</div>';
                                 }
                                 container.innerHTML = html;
+
+                                var actionBtn = document.getElementById('cart-dropdown-action-btn');
+                                if (actionBtn) {
+                                    if (items && items.length > 0) {
+                                        actionBtn.href = "{{ route('cart') }}";
+                                        actionBtn.textContent = 'Go To Cart';
+                                    } else {
+                                        actionBtn.href = "{{ url('/products') }}";
+                                        actionBtn.textContent = 'Add Items';
+                                    }
+                                }
                             }
 
                             function showProductCartButton(pId, epId, vId) {

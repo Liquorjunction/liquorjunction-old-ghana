@@ -127,7 +127,7 @@
 
             <div class="form-group row mt-3">
                 <div class="offset-sm-2 col-sm-10">
-                    <button type="submit" class="btn btn-primary">
+                    <button type="submit" class="btn btn-primary m-t">
                         <i class="material-icons">&#xe31b;</i> Update
                     </button>
                     <a href="{{ route('cms') }}" class="btn btn-default">
