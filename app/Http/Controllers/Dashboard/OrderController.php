@@ -641,7 +641,7 @@ class OrderController extends Controller
                     ->orWhere('order.payable_amount', 'like', '%' . $searchValue . '%')
                     ->orWhere('main_users.first_name', 'like', '%' . $searchValue . '%')
                     ->orWhere('order.order_id', 'like', '%' . $searchValue . '%')
-                    ->orWhere(DB::raw("CASE WHEN order.client_type = 'guest' OR main_users.is_guest_user = 1 THEN 'Guest User' ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(main_users.first_name, ''), ' ', COALESCE(main_users.last_name, ''))), ''), order_info.customer_name) END"), 'like', '%' . $searchValue . '%')
+                    ->orWhere(DB::raw("(CASE WHEN order.client_type = 'guest' OR main_users.is_guest_user = 1 THEN 'Guest User' ELSE COALESCE(NULLIF(TRIM(CONCAT(COALESCE(main_users.first_name, ''), ' ', COALESCE(main_users.last_name, ''))), ''), order_info.customer_name) END) COLLATE utf8mb4_unicode_ci"), 'like', '%' . $searchValue . '%')
                     ->orWhere('order_info.promocode_name', 'like', '%' . $searchValue . '%')
                     ->orWhere('order_info.customer_mobile', 'like', '%' . $searchValue . '%')
                     ->orWhere('order_status.name', 'like', '%' . $searchValue . '%')

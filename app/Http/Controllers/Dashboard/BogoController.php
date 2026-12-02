@@ -604,9 +604,9 @@ class BogoController extends Controller
             $sort = 'id';
         }elseif ($columnIndex == 1) {
             $sort = 'product_type';
-        }elseif ($columnIndex == 2) {
-            $sort = 'start_date';
         }elseif ($columnIndex == 3) {
+            $sort = 'start_date';
+        }elseif ($columnIndex == 4) {
             $sort = 'end_date';
         }else {
             $sort = 'id';

@@ -3,6 +3,22 @@
 @section('content')
 <link rel="stylesheet"
 href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/bootstrap-datepicker.min.css" />
+<link href="{{ asset('assets/dashboard/css/select2.min.css') }}" rel="stylesheet" />
+<style type="text/css">
+    .select2-container {
+        width: 100% !important;
+    }
+    .select2-container--default .select2-selection--single {
+        height: 38px !important;
+        border: 1px solid #e0e0e0 !important;
+        border-radius: 50px !important;
+        padding: 5px 12px !important;
+    }
+    .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 36px;
+        right: 8px;
+    }
+</style>
 <div class="padding edit-package add-schoo">
 <div class="box">
     <div class="box-header dker">
@@ -235,6 +251,14 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
         }
     }
 </script>
+<script src="{{ asset('assets/dashboard/js/select2.min.js') }}"></script>
+<script>
+    $(document).ready(function () {
+        $('#brand_id, #category_id, #subcategory_id, #product_id').select2({
+            width: '100%'
+        });
+    });
+</script>
 
 <script>
     // validation for Fields
@@ -322,6 +346,14 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
         }
     }
 </script>
+<script src="{{ asset('assets/dashboard/js/select2.min.js') }}"></script>
+<script>
+    $(document).ready(function () {
+        $('#brand_id, #category_id, #subcategory_id, #product_id').select2({
+            width: '100%'
+        });
+    });
+</script>
 
 <script>
     function getSubCatList(thisitem) {
@@ -350,6 +382,14 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
             }
         });
     }
+</script>
+<script src="{{ asset('assets/dashboard/js/select2.min.js') }}"></script>
+<script>
+    $(document).ready(function () {
+        $('#brand_id, #category_id, #subcategory_id, #product_id').select2({
+            width: '100%'
+        });
+    });
 </script> 
 
 @endpush

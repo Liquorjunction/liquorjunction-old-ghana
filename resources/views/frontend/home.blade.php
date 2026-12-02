@@ -365,6 +365,11 @@ $boffer_title = $banners_offer->title; $boffer_description = $banners_offer->des
                         <div class="bs-box position-relative" style="cursor: pointer;" onclick="window.location.href='{{ route('special') }}'">
                             <div style="filter: blur(4px); pointer-events: none; user-select: none;">
                                 <div class="bs-image responsive-image">
+                                    @if ($available_qty <= 0)
+                                        <div class="mb-1 mt-1">
+                                            <span style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; display: inline-block;">Out of Stock</span>
+                                        </div>
+                                    @endif
                                     @if ($offer_result->bogo_status)
                                         <div class="mb-1 mt-1">
                                             <span class="bogo" id="bogo">
@@ -494,6 +499,8 @@ $boffer_title = $banners_offer->title; $boffer_description = $banners_offer->des
 
                                 @if ($available_qty>0)
                                     <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}" data-bogo_status="{{ $offer_result->bogo_status}}" data-offer_status="{{ $offer_result->offer_status}}"  class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                @else
+                                    <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                 @endif
                             </div>
                             <input class="fav-icon checked_box" type="checkbox" id="fav-item1{{$key1}}" value="{{ (isset($fav_data) && $fav_data != false) ? '1' : "0" }}" {{ (isset($fav_data) && $fav_data != false) ? 'checked' : "" }} onclick="return productFavTest({{$product_id}},{{ (isset($fav_data) && $fav_data != false) ? '1' : "0" }})" />
@@ -733,6 +740,8 @@ $boffer_title = $banners_offer->title; $boffer_description = $banners_offer->des
 
                                 @if ($available_qty>0)
                                     <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}" data-bogo_status="{{ $best_result->bogo_status}}" data-offer_status="{{ $best_result->offer_status}}" class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                @else
+                                    <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                 @endif
 
                                 </div>

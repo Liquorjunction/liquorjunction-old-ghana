@@ -1486,7 +1486,7 @@ class CheckoutController extends Controller
             }
 
             // added coupon on current amount
-            $grand_total_amount = $request->currentTotal;
+            $grand_total_amount = floatval(str_replace(',', '', $request->currentTotal ?? 0));
 
             $coupon_code_price = ($couponPercentage / 100) * $grand_total_amount;
             $coupon_code_price = @Helper::numberFormat($coupon_code_price);

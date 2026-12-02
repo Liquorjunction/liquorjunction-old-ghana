@@ -240,7 +240,7 @@ video::-webkit-media-controls-timeline {
                                 </div>
                                 <div class="product-detail-next common-btn-next"></div>
                                 <div class="product-detail-prev common-btn-prev"></div>
-                                <span class="available" id="available">
+                                <span class="available" id="available" @if($product_info->get_product_variants[0]->available_qty <= 0) style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 6px 14px; font-weight: 600;" @endif>
                                     {{-- @if ($product_info->get_product_variants[0]->variant_qty > 0) --}}
                                     @if ($product_info->get_product_variants[0]->available_qty > 0)
                                         {{ 'Available' }}
@@ -728,6 +728,8 @@ video::-webkit-media-controls-timeline {
 
                                             @if ($available_qty>0)
                                                 <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}"  data-bogo_status="{{ $result->bogo_status}}" data-offer_status="{{ $result->offer_status}}" class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                            @else
+                                                <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                             @endif
 
                                         </div>
@@ -907,6 +909,8 @@ video::-webkit-media-controls-timeline {
                                                     class="add-bucket" title="{{Helper::language('add_to_cart')}}"><i class="icon-bucket"></i></a> --}}
                                                 @if ($available_qty>0)
                                                     <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}" data-bogo_status="{{ $result->bogo_status}}" data-offer_status="{{ $result->offer_status}}" class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                                @else
+                                                    <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                                 @endif
 
                                             </div>
@@ -1009,7 +1013,7 @@ video::-webkit-media-controls-timeline {
                         }
                     }
                     if (response.product_stock == true) {
-                        $("#available").text('Available');
+                        $("#available").text('Available').css({'background-color': '', 'color': '', 'border-radius': '', 'padding': '', 'font-weight': ''});
                         $("#div-cart").css("display", "block");
                         $("#add-to-bucket").css({
                             'pointer-events': ''
@@ -1018,7 +1022,7 @@ video::-webkit-media-controls-timeline {
                             'pointer-events': ''
                         });
                     } else {
-                        $("#available").text('Out of Stock');
+                        $("#available").text('Out of Stock').css({'background-color': '#e53935', 'color': '#fff', 'border-radius': '50px', 'padding': '6px 14px', 'font-weight': '600'});
                         $("#div-cart").css("display", "none");
                         $("#add-to-bucket").css({
                             'pointer-events': 'none'

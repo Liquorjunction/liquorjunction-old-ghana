@@ -287,6 +287,32 @@ if ($user_id) {
     $favoriteCount = DB::table('favorite_product')->where('user_id', $user_id)->where('status', 1)->count();
 }
 ?>
+<style>
+    #lj-page-preloader {
+        position: fixed;
+        inset: 0;
+        background: rgba(249, 249, 249, 0.92) url("{{ asset('assets/dashboard/images/Loader.gif') }}") 50% 50% no-repeat;
+        z-index: 999999;
+        transition: opacity 0.3s ease, visibility 0.3s ease;
+    }
+    #lj-page-preloader.lj-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+</style>
+<div id="lj-page-preloader"></div>
+<script>
+    (function () {
+        function hidePreloader() {
+            var el = document.getElementById('lj-page-preloader');
+            if (el) el.classList.add('lj-hidden');
+        }
+        window.addEventListener('load', hidePreloader);
+        setTimeout(hidePreloader, 2500);
+    })();
+</script>
+
 <header id="masthead" class="site-header">
     <input type="hidden" name="user_id" id="user_id" value="{{ @$user_id }}">
 

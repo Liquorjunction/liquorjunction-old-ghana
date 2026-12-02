@@ -40,7 +40,7 @@ foreach($productDataFilter as $result){
         $final_price = $original_price;
 
         if ($result->bogo_status) {
-            $offerBadge = '<span class="offer" style="position: absolute; top: 6px; left: 6px; z-index: 2; font-size: 11px; padding: 2px 6px;">BOGO</span>';
+            $offerBadge = '<span class="offer" style="position: absolute; top: 6px; left: 6px; right: auto; width: auto; z-index: 2; font-size: 11px; padding: 2px 8px;">BOGO</span>';
         } elseif ($result->offer_status && !$result->bogo_status) {
             if ($result->offer_type === 'flat') {
                 if ($original_price > $result->discount_amount) {
@@ -54,7 +54,7 @@ foreach($productDataFilter as $result){
                 $offerText = $result->offer_type === 'flat'
                     ? 'Flat ' . intval($result->discount_amount) . ' ' . $settings->currency_symbol . ' Off'
                     : intval($result->discount_amount) . '% Off';
-                $offerBadge = '<span class="offer" style="position: absolute; top: 6px; left: 6px; z-index: 2; font-size: 11px; padding: 2px 6px;">' . $offerText . '</span>';
+                $offerBadge = '<span class="offer" style="position: absolute; top: 6px; left: 6px; right: auto; width: auto; z-index: 2; font-size: 11px; padding: 2px 8px;">' . $offerText . '</span>';
             }
         }
 
@@ -71,7 +71,7 @@ foreach($productDataFilter as $result){
     $html .= '<div class="suggestion-item" data-index="'.$i.'" style="position: relative;">
                 <a href="'.$productroute.'">
                     '.$offerBadge.'
-                    <div class="suggestion-img">
+                    <div class="suggestion-img" style="margin-top: 24px;">
                         <img src="'.$image.'" alt="'.ucwords($product_name).'" />
                     </div>
                     <div class="suggestion-title">'.ucwords($product_name).'</div>

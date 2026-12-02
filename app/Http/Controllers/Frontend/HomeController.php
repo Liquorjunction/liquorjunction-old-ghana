@@ -81,7 +81,12 @@ class HomeController extends Controller
 
         // Offer Bogo & Discount Check
         foreach ($offer_product as $bogoOffer) {
-            $deal = Helper::resolveProductDeal($bogoOffer->id, $bogoOffer->category_id, $bogoOffer->subcategory_id, $bogoOffer->brand_id, $bogoOffer->final_price ?? $bogoOffer->variant_price);
+            $prodId = $bogoOffer->product_id ?? $bogoOffer->id;
+            $variantPrice = floatval($bogoOffer->final_price ?? $bogoOffer->variant_price ?? $bogoOffer->product_price ?? 0);
+            if ($variantPrice <= 0) {
+                $variantPrice = \App\Models\ProductVariant::where('product_id', $prodId)->where('status', 1)->value('variant_price') ?? 0;
+            }
+            $deal = Helper::resolveProductDeal($prodId, $bogoOffer->category_id, $bogoOffer->subcategory_id, $bogoOffer->brand_id, $variantPrice);
             $bogoOffer->bogo_status = $deal['is_bogo'];
             $bogoOffer->offer_status = $deal['is_offer'];
             $bogoOffer->discount_amount = $deal['discount_amount'];

@@ -3,7 +3,21 @@
 @section('content')
 <link rel="stylesheet"
 href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/bootstrap-datepicker.min.css" />
+<link href="{{ asset('assets/dashboard/css/select2.min.css') }}" rel="stylesheet" />
 <style type="text/css">
+    .select2-container {
+        width: 100% !important;
+    }
+    .select2-container--default .select2-selection--single {
+        height: 38px !important;
+        border: 1px solid #e0e0e0 !important;
+        border-radius: 50px !important;
+        padding: 5px 12px !important;
+    }
+    .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 36px;
+        right: 8px;
+    }
     #startdate {
     z-index: 1200 !important;
     }
@@ -214,11 +228,21 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
     }
 </script>
 
+<script src="{{ asset('assets/dashboard/js/select2.min.js') }}"></script>
 <script>
     // validation for Fields
     $(document).ready(function () {
+        $('#brand_id, #category_id, #subcategory_id, #product_id').select2({
+            width: '100%'
+        });
         $("#bogo-form").validate({
-
+            errorPlacement: function (error, element) {
+                if (element.hasClass('select2-hidden-accessible')) {
+                    error.insertAfter(element.next('.select2-container'));
+                } else {
+                    error.insertAfter(element);
+                }
+            },
             rules: {
                 product_type: {
                     required: true

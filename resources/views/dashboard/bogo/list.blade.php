@@ -241,7 +241,7 @@
                 destroy: true, 
                 columnDefs: [{
                     'bSortable': false,
-                    'aTargets': [0, 4, 5]
+                    'aTargets': [0, 5]
                 }],
                 ajax: {
                     url: action_url,
@@ -287,7 +287,7 @@
                         searchable: false
                     }
                 ],
-                order: ['2', 'DESC']
+                order: [[0, 'DESC']]
             });
         }
 

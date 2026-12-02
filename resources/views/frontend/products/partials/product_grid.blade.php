@@ -144,6 +144,8 @@
                            href="javascript:void(0);">
                             <i class="icon-bucket"></i>
                         </a>
+                    @else
+                        <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                     @endif
 
                     <input class="favs-icon checked_box" 

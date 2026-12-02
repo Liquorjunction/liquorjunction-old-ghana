@@ -260,6 +260,9 @@ class CustomerController extends Controller
     {
         $customer_id = $id;
        $customerData = MainUser::leftjoin('countries','countries.phonecode','=','main_users.phone_code')->select('main_users.*','countries.phonecode as phonecode')->where('main_users.id',$customer_id)->where('main_users.status','!=',2)->first();
+        if (!$customerData) {
+            return redirect()->route('customer')->with('errorMessage', 'Customer not found.');
+        }
        $phonecode = Country::where('status', 1)->orderBy('phonecode', 'ASC')->get();
         // echo "<pre>";print_r($customerData->toArray());exit();
         return view('dashboard.customer.show', compact('customerData'));
@@ -369,7 +372,8 @@ class CustomerController extends Controller
                 ->leftJoin('countries', 'countries.phonecode', '=', 'main_users.phone_code')
                 ->leftJoin(DB::raw('(SELECT user_id, SUM(points) as earned_points FROM loyalty_points WHERE type = "credit" AND order_id IN (SELECT order_id FROM `order` WHERE order_status = 3) GROUP BY user_id) as earned'), 'earned.user_id', '=', 'main_users.id')
                 ->leftJoin(DB::raw('(SELECT user_id, SUM(points) as spent_points FROM loyalty_points WHERE type = "debit" GROUP BY user_id) as spent'), 'spent.user_id', '=', 'main_users.id')
-                ->where('main_users.is_guest_user', 0) 
+                ->where('main_users.is_guest_user', 0)
+                ->where('main_users.status', '!=', 2)
                 ->select(
                     'main_users.*',
                     'countries.phonecode as phonecode',

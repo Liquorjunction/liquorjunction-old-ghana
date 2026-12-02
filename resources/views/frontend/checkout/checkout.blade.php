@@ -2989,7 +2989,7 @@
 
 
             // Delivery Fee remove from Total
-            let deliveryFee=parseFloat(document.getElementById('inp-delivery-fee').value);
+            let deliveryFee = parseFloat(document.getElementById('inp-delivery-fee').value) || 0;
             currentTotal=currentTotal-deliveryFee;
 
             // Gift price remove from Total
@@ -3704,7 +3704,7 @@
             let currentTotal = parseAmount(grandTotalElement.innerText);
             
             // Delivery Fee remove from Total
-            let deliveryFee=parseFloat(document.getElementById('inp-delivery-fee').value);
+            let deliveryFee = parseFloat(document.getElementById('inp-delivery-fee').value) || 0;
             currentTotal=currentTotal-deliveryFee;
 
             // Gift price remove from Total
@@ -3881,7 +3881,7 @@
             let currentTotal = parseFloat(grandTotal.value);
 
             // Delivery Fee remove from Total
-            let deliveryFee=parseFloat(document.getElementById('inp-delivery-fee').value);
+            let deliveryFee = parseFloat(document.getElementById('inp-delivery-fee').value) || 0;
 
             // Gift
             var isGiftChecked = $("#userGift").is(":checked"); 
