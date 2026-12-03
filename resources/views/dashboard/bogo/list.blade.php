@@ -87,6 +87,7 @@
                         <th>Applied Item</th>
                         <th style="width: 150px;">Start Date</th>
                         <th style="width: 150px;">End Date</th>
+                        <th id="count">Used</th>
                         <th class="">{{ __('backend.status') }}</th>
                         <th style="width: 200px;" class="">{{ __('backend.options') }}</th>
                     </tr>
@@ -274,6 +275,12 @@
                     {
                         data: 'enddate',
                         name: 'enddate',
+                    },
+                    {
+                        data: 'used',
+                        name: 'used',
+                        orderable: false,
+                        searchable: false
                     },
                     {
                         data: 'status',

@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use App\Models\Offers;
+use App\Models\Bogo;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -36,7 +37,11 @@ class ExpireOffersCommand extends Command
             ->whereDate('expiry_date', '<', $today)
             ->update(['status' => 0]);
 
-        $message = "Expired offers check completed: {$expiredOffers} offer(s) deactivated for date {$today}.";
+        $expiredBogos = Bogo::where('status', 1)
+            ->whereDate('end_date', '<', $today)
+            ->update(['status' => 0]);
+
+        $message = "Expired deals check completed: {$expiredOffers} offer(s) and {$expiredBogos} BOGO(s) deactivated for date {$today}.";
         $this->info($message);
         Log::info($message);
 

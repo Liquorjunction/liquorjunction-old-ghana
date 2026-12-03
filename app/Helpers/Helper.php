@@ -1186,7 +1186,10 @@ static function getUserCartItems()
                 'Authorization: key=' . $accesstoken,
                 'Content-Type: application/json'
             );
-            $ch = curl_init();
+            if (!function_exists('curl_init')) {
+            return $date;
+        }
+        $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, 'https://fcm.googleapis.com/fcm/send');
             curl_setopt($ch, CURLOPT_POST, true);
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
@@ -1279,7 +1282,7 @@ static function getUserCartItems()
         }
 
         if ($ip == "::1") {
-            $ip = $_SERVER['REMOTE_HOST'];
+            $ip = $_SERVER['REMOTE_HOST'] ?? $ip;
         }
 
         $ip = $_SERVER['REMOTE_ADDR'];
@@ -1610,9 +1613,12 @@ static function getUserCartItems()
         }
 
         if ($ip == "::1") {
-            $ip = $_SERVER['REMOTE_HOST'];
+            $ip = $_SERVER['REMOTE_HOST'] ?? $ip;
         }
 
+        if (!function_exists('curl_init')) {
+            return $date;
+        }
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, "http://www.geoplugin.net/json.gp?ip=" . $ip);
         curl_setopt($ch, CURLOPT_HEADER, 0);
@@ -2759,6 +2765,9 @@ static function getUserCartItems()
             </Services>
         </API3G>';
         
+        if (!function_exists('curl_init')) {
+            return $date;
+        }
         $ch = curl_init();
     
         if (!$ch) {
@@ -2834,6 +2843,9 @@ static function getUserCartItems()
         $endpoint = "https://secure.3gdirectpay.com/API/v6/";
         $xmlData = Helper::verifyTransactionXmlPayload($token);
 
+        if (!function_exists('curl_init')) {
+            return $date;
+        }
         $ch = curl_init();
 
         if (!$ch) {

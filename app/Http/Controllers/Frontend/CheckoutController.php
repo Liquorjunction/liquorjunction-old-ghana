@@ -2394,6 +2394,42 @@ class CheckoutController extends Controller
             $order_detail->is_bogo = (int) $bogoStatus;
             $order_detail->save();
 
+            // Store per-item BOGO / Offer used details
+            if (!empty($user_id) || !empty($order->guest_user_id)) {
+                $prodDetails = $result->get_product_details;
+                $deal = Helper::resolveProductDeal(
+                    $prodDetails->id,
+                    $prodDetails->category_id ?? null,
+                    $prodDetails->subcategory_id ?? null,
+                    $prodDetails->brand_id ?? null,
+                    $variant_orginal_price
+                );
+
+                if ($bogoStatus && !empty($deal['bogo'])) {
+                    \DB::table('bogo_user')->insert([
+                        'user_id' => $isGuest ? null : $user_id,
+                        'guest_user_id' => $isGuest ? $order->guest_user_id : null,
+                        'bogo_id' => $deal['bogo']->id,
+                        'order_id' => $order->id,
+                        'order_detail_id' => $order_detail->id,
+                        'usage_count' => 1,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                } elseif (!$bogoStatus && !empty($deal['offer'])) {
+                    \DB::table('offer_user')->insert([
+                        'user_id' => $isGuest ? null : $user_id,
+                        'guest_user_id' => $isGuest ? $order->guest_user_id : null,
+                        'offer_id' => $deal['offer']->id,
+                        'order_id' => $order->id,
+                        'order_detail_id' => $order_detail->id,
+                        'usage_count' => 1,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
+            }
+
             $cart_qty_for_price = $cart_qty;
             if ($bogoStatus) {
                 $cart_qty_for_price = floor($cart_qty / 2);
@@ -2547,26 +2583,6 @@ class CheckoutController extends Controller
                 'cart_discount' => $cartDiscountFlag == 1 ? $cartDiscountAmount : 0,
                 'gift_card' => !empty($giftAmount) ? $giftAmount : 0,
             ));
-
-
-        // Store offer used details
-        if (!$isGuest && !empty($user_id) && !empty($offer_type_store) && $discount_amount_store != 0) {
-            $offerData = Offers::where('offer_type', $offer_type_store)
-                ->where('dis_amount', $discount_amount_store)
-                ->where('status', 1)
-                ->first();
-
-            if ($offerData) {
-                \DB::table('offer_user')->insert([
-                    'user_id' => $user_id,
-                    'offer_id' => $offerData->id,
-                    'order_id' => $order->id,
-                    'usage_count' => 1,
-                    'created_at' => now(),
-                    'updated_at' => now()
-                ]);
-            }
-        }
 
         // reward Points
         $loyaltySetting = DB::table('loyalty')

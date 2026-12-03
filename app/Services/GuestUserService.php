@@ -134,6 +134,15 @@ class GuestUserService
                 ->whereIn('order_id', $orderIds)
                 ->update(['customer_id' => $user->id]);
 
+            // Link guest offer_user and bogo_user records to registered user
+            DB::table('offer_user')
+                ->whereIn('order_id', $orderIds)
+                ->update(['user_id' => $user->id]);
+
+            DB::table('bogo_user')
+                ->whereIn('order_id', $orderIds)
+                ->update(['user_id' => $user->id]);
+
             Log::info('Successfully linked guest orders to registered user.', [
                 'user_id'      => $user->id,
                 'email'        => $normalizedEmail,

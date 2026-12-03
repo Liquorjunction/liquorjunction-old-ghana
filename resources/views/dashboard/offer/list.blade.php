@@ -284,6 +284,7 @@
                                     class="valid_field">*</span></label>
                             <div class="col-sm-7">
                                 <input type="number" step="any" min="0.01" name="dis_amount" id="dis_amount" class="form-control" placeholder="100" value="{{ old('dis_amount') }}" required onkeydown="return blockInvalidNumberKeys(event)" oninput="sanitizeAmount(this)">
+                                <small class="text-muted"><i class="material-icons" style="font-size: 14px; vertical-align: middle;">&#xe8fd;</i> Discount applies only to products priced above the discount amount.</small>
                                 <span style="color: red;display: none;" id="errorMsgAmount" class='validate'></span>
                             </div>
                         </div>

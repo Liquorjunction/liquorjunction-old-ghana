@@ -45,7 +45,7 @@
 @if($isUsed)
     <div class="alert alert-warning" style="margin-bottom: 15px; border-left: 4px solid #f0ad4e; background-color: #fcf8e3; color: #8a6d3b; padding: 12px 15px; border-radius: 4px;">
         <i class="material-icons" style="vertical-align: middle; font-size: 20px; margin-right: 6px;">&#xe002;</i>
-        <strong>Notice:</strong> This offer has already been used in <strong>{{ $usedCount }}</strong> order(s). To protect existing order history and transaction integrity, all parameters are locked and only the <strong>Expiry Date</strong> can be updated.
+        <strong>Notice:</strong> Used in <strong>{{ $usedCount }}</strong> order(s). Only <strong>Expiry Date</strong> can be updated.
     </div>
 @endif
 <form class="cmxform" id="offerEditForm" method="post" action="" autocomplete="off">

@@ -41,6 +41,12 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
         <div class="tab-content clear b-t">
             <div class="tab-pane active" id="tab_details">
                 <div class="box-body">
+                    @if(isset($usedCount) && $usedCount > 0)
+                        <div class="alert alert-warning" role="alert" style="margin-bottom: 20px; background-color: #fff8e1; border-color: #ffe082; color: #795548;">
+                            <i class="fa fa-exclamation-triangle"></i>
+                            <strong>Notice:</strong> Used in <strong>{{ $usedCount }}</strong> order(s). Only <strong>End Date</strong> can be updated.
+                        </div>
+                    @endif
                     @if ($errors->has('conflict') || session('errorMessage') || $errors->any())
                         <div class="alert alert-danger" id="conflict-alert" role="alert" style="margin-bottom: 20px;">
                             <button type="button" class="close" data-dismiss="alert" aria-label="Close">
@@ -161,6 +167,16 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
     </div>
 </div>
 @endsection
+
+@if(isset($usedCount) && $usedCount > 0)
+@push('after-scripts')
+<script>
+    $(document).ready(function () {
+        $('#product_type, #brand_id, #category_id, #subcategory_id, #product_id, #startdate').prop('disabled', true);
+    });
+</script>
+@endpush
+@endif
 @push('after-scripts')
 <script src="{{ asset('assets/dashboard/js/jquery.validate.min.js') }} "></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.12.0/moment-with-locales.min.js"

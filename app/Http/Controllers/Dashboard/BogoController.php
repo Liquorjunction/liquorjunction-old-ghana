@@ -215,7 +215,8 @@ class BogoController extends Controller
         $subcategories = SubCategories::where([['category_id', $Bogo->category_id], ['status', 1]])->orderby('title', 'ASC')->get();
 
         if (!empty($Bogo)) {
-            return view("dashboard.bogo.edit", compact('Bogo','categories', 'product','brand','subcategories'));
+            $usedCount = DB::table('bogo_user')->where('bogo_id', $Bogo->id)->count();
+            return view("dashboard.bogo.edit", compact('Bogo','categories', 'product','brand','subcategories', 'usedCount'));
         } else {
             return redirect()->route('bogo')->with('errorMessage', __('backend.something_wrong'));
         }
@@ -228,6 +229,34 @@ class BogoController extends Controller
 
         if (empty($Bogo)) {
             return redirect()->route('bogo')->with('errorMessage', __('backend.something_wrong'));
+        }
+
+        $usedCount = DB::table('bogo_user')->where('bogo_id', $Bogo->id)->count();
+
+        if ($usedCount > 0) {
+            $validator = Validator::make($request->all(), [
+                'enddate' => 'required|date_format:d-m-Y',
+            ]);
+
+            $validator->after(function ($validator) use ($request, $Bogo) {
+                if ($request->filled('enddate')) {
+                    $newEnd = Carbon::createFromFormat('d-m-Y', $request->enddate)->format('Y-m-d');
+                    if ($Bogo->start_date && $newEnd < $Bogo->start_date) {
+                        $validator->errors()->add('enddate', 'End date must be on or after the start date (' . date('d-m-Y', strtotime($Bogo->start_date)) . ').');
+                    }
+                }
+            });
+
+            if ($validator->fails()) {
+                return redirect()->back()->withInput()->withErrors($validator);
+            }
+
+            $Bogo->end_date = Carbon::createFromFormat('d-m-Y', $request->enddate)->format('Y-m-d');
+            $Bogo->updated_at = date('Y-m-d H:i:s');
+            $Bogo->updated_id = $authId;
+            $Bogo->save();
+
+            return redirect()->route('bogo')->with('doneMessage', 'Bogo Offer end date updated successfully.');
         }
 
         $brand_id = $request->brand_id;
@@ -370,6 +399,30 @@ class BogoController extends Controller
                                 'error' => 'Cannot activate: Selected BOGO(s) (' . implode(', ', $conflictMsgs) . ') conflict with already active Offer/BOGO on the same target or are expired.'
                             ]);
                         }
+                    }
+                }
+
+                // Check for delete action (status == 2)
+                if ($status == 2) {
+                    $usedBogos = DB::table('bogo_user')
+                        ->whereIn('bogo_id', $ids)
+                        ->pluck('bogo_id')
+                        ->unique()
+                        ->toArray();
+
+                    if (!empty($usedBogos)) {
+                        $deletableIds = array_values(array_diff($ids, $usedBogos));
+                        if (!empty($deletableIds)) {
+                            Bogo::whereIn('id', $deletableIds)->update(['status' => 2]);
+                            return response()->json([
+                                'success' => true,
+                                'msg' => count($deletableIds) . ' BOGO(s) deleted successfully. ' . count($usedBogos) . ' BOGO(s) cannot be deleted because they have already been used in orders.'
+                            ]);
+                        }
+                        return response()->json([
+                            'success' => false,
+                            'error' => 'Cannot delete: Selected BOGO(s) have already been used in orders.'
+                        ]);
                     }
                 }
 
@@ -578,11 +631,6 @@ class BogoController extends Controller
 
       public function anyData(Request $request)
     {
-
-        Bogo::whereDate('end_date', '<', Carbon::today())
-            ->where('status', 1)
-            ->update(['status' => 0]);
-
         $draw = $request->get('draw');
 
         $start = $request->get("start");
@@ -665,6 +713,11 @@ class BogoController extends Controller
                 ->get();
         }
 
+        $usageCounts = DB::table('bogo_user')
+            ->select('bogo_id', DB::raw('COUNT(*) as total_used'))
+            ->groupBy('bogo_id')
+            ->pluck('total_used', 'bogo_id');
+
         $data_arr = [];
         $today = Carbon::now()->toDateString();
 
@@ -689,11 +742,15 @@ class BogoController extends Controller
             $options  = '<div class="action-btns">';
             $options .= '<a  class="btn btn-sm show-eyes list" href="' . $BogoShow . '" title="show"> </a>';
             
-            $startdateRaw = isset($data->start_date) ? $data->start_date : '';
+            $usedCount = $usageCounts[$data->id] ?? 0;
             $enddateRaw = isset($data->end_date) ? $data->end_date : '';
-            if ($startdateRaw <= $today && $enddateRaw >= $today) {
+            if ($enddateRaw >= $today) {
                 $options .= '<a  class="btn btn-sm success paddingset" href="' . $BogoEdit . '" title="Edit"> <small><i class="material-icons">&#xe3c9;</i> </small> </a>';
-                $options .=  '<button  class="btn btn-sm warning delete-school" title="Delete" data-id="' . $data->id . '"> <small><i class="material-icons">&#xe872;</i> </small> </button>';
+                if ($usedCount == 0) {
+                    $options .= '<button  class="btn btn-sm warning delete-school" title="Delete" data-id="' . $data->id . '"> <small><i class="material-icons">&#xe872;</i> </small> </button>';
+                } else {
+                    $options .= '<button class="btn btn-sm light disabled" title="Cannot delete: Total used count is ' . $usedCount . '" disabled style="opacity: 0.45; cursor: not-allowed;"> <small><i class="material-icons">&#xe872;</i> </small> </button>';
+                }
             }
             $options .= '</div>';
             $data_arr[] = array(
@@ -704,6 +761,7 @@ class BogoController extends Controller
                 "appliedon" =>  $this->productDetail($data->category_id,$data->subcategory_id,$data->brand_id,$data->product_id),
                 "startdate" => $startdate,
                 "enddate" => $enddate,
+                "used" => $usageCounts[$data->id] ?? 0,
                 "status" => $status,
                 "options" => $options
             );
