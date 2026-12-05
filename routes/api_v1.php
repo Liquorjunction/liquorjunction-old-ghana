@@ -127,7 +127,7 @@ Route::group(['middleware' => 'headerauthwithoutlogin'], function () {
 
     Route::match(['GET', 'POST'], 'blog', 'CommonController@Blog')->name('api.blog');
     Route::match(['GET', 'POST'], 'blog-details', 'CommonController@blogDetails')->name('blogDetails');
-    Route::match(['GET', 'POST'], 'faq', 'CommonController@faq')->name('faq');
+    Route::match(['GET', 'POST'], 'faq', 'CommonController@faq')->name('api.faq');
     Route::post('cms', 'CommonController@cms');
     Route::match(['GET', 'POST'], 'shopList', 'ProductController@shopList')->name('shopList');
     Route::match(['GET', 'POST'], 'storeMap', 'ProductController@storeMap')->name('storeMap');
