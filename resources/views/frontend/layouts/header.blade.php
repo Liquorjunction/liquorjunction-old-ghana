@@ -287,6 +287,28 @@ if ($user_id) {
     $favoriteCount = DB::table('favorite_product')->where('user_id', $user_id)->where('status', 1)->count();
 }
 ?>
+<script>
+    (function () {
+        function showPageLoader() {
+            var loaders = document.querySelectorAll('.loader');
+            loaders.forEach(function (el) {
+                el.style.display = 'block';
+                el.style.visibility = 'visible';
+            });
+        }
+        function hidePageLoader() {
+            var loaders = document.querySelectorAll('.loader');
+            loaders.forEach(function (el) {
+                el.style.visibility = 'hidden';
+                el.style.display = 'none';
+            });
+        }
+        document.addEventListener('DOMContentLoaded', showPageLoader);
+        window.addEventListener('load', hidePageLoader);
+        setTimeout(hidePageLoader, 2500);
+    })();
+</script>
+
 <header id="masthead" class="site-header">
     <input type="hidden" name="user_id" id="user_id" value="{{ @$user_id }}">
 
@@ -346,18 +368,10 @@ if ($user_id) {
                                             @endphp
                                             @if (!empty($get_category))
                                                 @foreach ($get_category as $result)
-                                                    @php
-                                                        if (\Session::get('language') == 1) {
-                                                            $category_title = $result->title;
-                                                        } else {
-                                                            $category_title = $result->title_fr
-                                                                ? $result->title_fr
-                                                                : $result->title;
-                                                        }
-                                                    @endphp
+                                                    @php $category_title = $result->title; @endphp
                                                     <div class="mobile-menu__divider"></div>
                                                     <li class="main-nav__item" data-mobile-menu-item="">
-                                                        <a href="{{ route('productlist', ['id' => Helper::encodeUrl($result->id)]) }}"
+                                                        <a href="{{ route('products', ['categories' => Helper::encodeFilterId($result->id)]) }}"
                                                             class="sidebar_close">{{ $category_title }} </a>
 
                                                         @if ($result->subcategory->isNotEmpty())
@@ -380,21 +394,10 @@ if ($user_id) {
                                                                     <div class="mobile-menu__panel-body">
                                                                         <ul class="mobile-menu__links second_level">
                                                                             @foreach ($result->subcategory as $sub_result)
-                                                                                @php
-                                                                                    if (
-                                                                                        \Session::get('language') == 1
-                                                                                    ) {
-                                                                                        $subcategory_title =
-                                                                                            $sub_result->title;
-                                                                                    } else {
-                                                                                        $subcategory_title = $sub_result->title_fr
-                                                                                            ? $sub_result->title_fr
-                                                                                            : $sub_result->title;
-                                                                                    }
-                                                                                @endphp
+                                                                                @php $subcategory_title = $sub_result->title; @endphp
                                                                                 <li data-mobile-menu-item>
                                                                                     <a
-                                                                                        href="{{ route('productlist', ['id' => Helper::encodeUrl($result->id)]) }}?sid={{ Helper::encodeUrl($sub_result->id) }}">{{ ucfirst($subcategory_title) }}</a>
+                                                                                        href="{{ route('products', ['categories' => Helper::encodeFilterId($result->id), 'subcategories' => Helper::encodeFilterId($sub_result->id)]) }}">{{ ucfirst($subcategory_title) }}</a>
                                                                                 </li>
                                                                                 <div class="mobile-menu__divider"></div>
                                                                             @endforeach
@@ -412,12 +415,7 @@ if ($user_id) {
                                             <div class="mobile-menu__divider"></div>
                                             <li class="main-nav__item" data-mobile-menu-item>
                                                 <a href="{{ route('special') }}" class="sidebar_close">
-                                                    @php
-                                                        $special_title =
-                                                            \Session::get('language') == 1
-                                                                ? 'Special Offers'
-                                                                : 'Offres Spéciales';
-                                                    @endphp
+                                                    @php $special_title = 'Special Offers'; @endphp
                                                     {{ $special_title }}
                                                 </a>
                                             </li>
@@ -453,11 +451,11 @@ if ($user_id) {
                             </div>
                         </form> --}}
 
-                        <form action="#" class="header-search-form searchForm">
+                        <form action="{{ route('products') }}" method="GET" class="header-search-form searchForm">
                             <div class="home_search">
-                                <input type="search" autocomplete="off" name="" id="search-box"
+                                <input type="search" autocomplete="off" name="search" id="search-box"
                                     placeholder="{{ @Helper::language('search_the_product') }}">
-                                <button type="submit" class="search-button search-box-click" disabled><i
+                                <button type="submit" class="search-button search-box-click"><i
                                         class="fa-solid fa-magnifying-glass text-white"></i></button>
                                 <div class="auto-suggested-box suggesstion-box d-none" id="suggesstion-box"></div>
                             </div>
@@ -603,22 +601,17 @@ if ($user_id) {
                                         <svg width="24" height="24" viewBox="0 0 24 24"
                                             xmlns="http://www.w3.org/2000/svg">
                                             <g id="icon_wishlist">
-                                                @if ($favoriteCount > 0)
-                                                    {{-- Filled Heart Icon --}}
-                                                    <path fill="#000000" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5
+                                                {{-- Filled Heart Icon --}}
+                                                <path class="wishlist-filled" style="{{ $favoriteCount > 0 ? '' : 'display:none;' }}" fill="#000000" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5
                                                 2 6 4 4 6.5 4c1.74 0 3.41 1.01 4.13 2.44h1.74C14.09 5.01 15.76 4 17.5 4
                                                 20 4 22 6 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-                                                @else
-                                                    {{-- Outlined Heart Icon --}}
-                                                    <path fill="#242424"
-                                                        d="M11.5312 4.62479L11.9648 5.09071L12.4336 4.62557C13.7422 3.35789 15.5547 2.78093 17.3359 3.07562C20.0273 3.52135 22 5.83617 22 8.55013V8.77532C22 10.3866 21.3281 11.928 20.1406 13.0268L13.082 19.5768C12.7891 19.8486 12.4023 20 12 20C11.5977 20 11.2109 19.8486 10.918 19.5768L3.85898 13.0268C2.67305 11.928 2 10.3866 2 8.77532V8.55013C2 5.83617 3.97344 3.52135 6.66406 3.07562C8.41016 2.78093 10.2578 3.35789 11.5312 4.62479ZM11.9648 7.72701L10.207 5.90994C9.35938 5.10158 8.15625 4.71798 6.97266 4.91366C5.18555 5.20991 3.875 6.74859 3.875 8.55013V8.77532C3.875 9.87022 4.33242 10.9185 5.13828 11.664L12 18.0315L18.8633 11.664C19.668 10.9185 20.125 9.87022 20.125 8.77532V8.55013C20.125 6.74859 18.8125 5.20991 17.0273 4.91366C15.8438 4.71798 14.6406 5.10158 13.793 5.90994L11.9648 7.72701Z" />
-                                                @endif
+                                                {{-- Outlined Heart Icon --}}
+                                                <path class="wishlist-outlined" style="{{ $favoriteCount > 0 ? 'display:none;' : '' }}" fill="#242424"
+                                                    d="M11.5312 4.62479L11.9648 5.09071L12.4336 4.62557C13.7422 3.35789 15.5547 2.78093 17.3359 3.07562C20.0273 3.52135 22 5.83617 22 8.55013V8.77532C22 10.3866 21.3281 11.928 20.1406 13.0268L13.082 19.5768C12.7891 19.8486 12.4023 20 12 20C11.5977 20 11.2109 19.8486 10.918 19.5768L3.85898 13.0268C2.67305 11.928 2 10.3866 2 8.77532V8.55013C2 5.83617 3.97344 3.52135 6.66406 3.07562C8.41016 2.78093 10.2578 3.35789 11.5312 4.62479ZM11.9648 7.72701L10.207 5.90994C9.35938 5.10158 8.15625 4.71798 6.97266 4.91366C5.18555 5.20991 3.875 6.74859 3.875 8.55013V8.77532C3.875 9.87022 4.33242 10.9185 5.13828 11.664L12 18.0315L18.8633 11.664C19.668 10.9185 20.125 9.87022 20.125 8.77532V8.55013C20.125 6.74859 18.8125 5.20991 17.0273 4.91366C15.8438 4.71798 14.6406 5.10158 13.793 5.90994L11.9648 7.72701Z" />
                                             </g>
                                         </svg>
                                     </a>
-                                    @if ($favoriteCount > 0)
-                                        <span class="count-number favorite-no">{{ @$favoriteCount }}</span>
-                                    @endif
+                                    <span class="count-number favorite-no" style="{{ $favoriteCount > 0 ? '' : 'display:none;' }}">{{ @$favoriteCount }}</span>
                                 </li>
                                 @endif
 
@@ -650,7 +643,7 @@ if ($user_id) {
                                 @endif
 
                             </li>
-                            @if (!empty($user_id) && auth()->guard('user')->user()->is_guest_user)
+                            @if (!empty($user_id) && auth()->guard('user')->check() && auth()->guard('user')->user()->is_guest_user)
                             <li>
                                 <a href="javascript:void(0)" 
                                 class="sidebar-link" 
@@ -699,79 +692,144 @@ if ($user_id) {
                                         </g>
                                     </svg> --}}
                                 </a>
-                                    <span class="cart-item-total-count">
                                     @php
-                                        if (Auth::guard('user')->user() == '' && Session::get('cart_info')) {
-                                            echo count(Session::get('cart_info'));
-                                        } else {
-                                            echo '0';
-                                        }
+                                        $cartItems = Helper::getUserCartItems();
                                     @endphp
-                                    {{-- @if ({{ elseif (Auth::guard('user')->user() != '') 
-                                            echo Helper::getUserCartCount();
-                                         }}())){{Helper::getUserCartCount() }} @else 0 @endif --}}
-                                    </span>
+                                    <span class="cart-item-total-count">{{ count($cartItems) }}</span>
                                     <!-- Small Cart Dropdown -->
-                                    <div id="small-cart-dropdown" class="small-cart-dropdown" style="display:none; position:absolute; right:0; top:40px; width:340px; background:#fff; box-shadow:0 2px 8px rgba(0,0,0,0.15); border-radius:8px; z-index:9999;">
+                                    <div id="small-cart-dropdown" class="small-cart-dropdown" style="display:none; position:absolute; right:0; top:40px; width:340px; background:#fff; box-shadow:0 4px 16px rgba(0,0,0,0.15); border-radius:20px; overflow:hidden; z-index:9999;">
                                         <div style="max-height:300px; overflow-y:auto; padding:15px 15px 0 15px;">
-                                            @php
-                                                $cartItems = [];
-                                                if (Auth::guard('user')->user() == '' && Session::get('cart_info')) {
-                                                    $cartItems = Session::get('cart_info');
-                                                } elseif (Auth::guard('user')->user() != '') {
-                                                    $cartItems = Helper::getUserCartItems(); // You may need to implement this helper if not present
-                                                }
-                                            @endphp
                                             @if(!empty($cartItems) && count($cartItems) > 0)
                                                 @foreach($cartItems as $item)
-                                                    <div class="cart-item d-flex align-items-center mb-2" style="border-bottom:1px solid #eee; padding-bottom:8px;">
+                                                    <div class="cart-item d-flex align-items-center mb-2" style="border-bottom:1px solid #eee; padding-bottom:8px; position:relative;">
                                                         <div style="width:50px; height:50px; flex-shrink:0;">
                                                             <img src="{{ $item['image'] ?? asset('assets/frontend/images/no-image.png') }}" alt="{{ $item['name'] ?? '' }}" style="width:100%; height:100%; object-fit:cover; border-radius:4px;">
                                                         </div>
                                                         <div class="ms-2" style="flex:1;">
                                                             <div style="font-weight:600; font-size:15px;">{{ $item['name'] ?? '' }}</div>
-                                                            <div style="font-size:13px; color:#888;">Qty: {{ $item['qty'] ?? 1 }}</div>
-                                                            <div style="font-size:14px; color:#242424;">{{ @$settings->currency_symbol }}{{ $item['price'] ?? '0.00' }}</div>
+                                                            <div class="cart-item-qty-display mini-cart-qty-{{ $item['variant_id'] }}" style="font-size:13px; color:#888;">Qty: {{ $item['qty'] ?? 1 }}</div>
+                                                            <div style="font-size:14px; color:#242424; font-weight:600;">
+                                                                {{ Helper::numberFormat($item['price'] ?? 0) }} {{ Helper::Settings('currency_symbol') }}
+                                                                @if(!empty($item['original_price']) && (float)$item['original_price'] > (float)$item['price'])
+                                                                    <del class="cart-original-price" style="font-weight:400; color:#858584; text-decoration:line-through; margin-left:8px; font-size:13px;">{{ Helper::numberFormat($item['original_price']) }} {{ Helper::Settings('currency_symbol') }}</del>
+                                                                @endif
+                                                            </div>
                                                         </div>
+                                                        <button class="delete-cart-item-btn" data-id="{{ $item['id'] }}" data-product-id="{{ $item['product_id'] ?? '' }}" data-encoded-product-id="{{ $item['encoded_product_id'] ?? '' }}" data-variant-id="{{ $item['variant_id'] ?? '' }}" title="Remove"
+                                                            style="background:none; border:none; cursor:pointer; padding:5px;">
+                                                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                                                                <path d="M3 6H21" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
+                                                                <path d="M8 6V4H16V6" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
+                                                                <path d="M19 6L18 20H6L5 6" stroke="#ff4d4f" stroke-width="1.5"/>
+                                                                <path d="M10 11V17" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
+                                                                <path d="M14 11V17" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
+                                                            </svg>
+                                                        </button>
                                                     </div>
                                                 @endforeach
                                             @else
                                                 <div class="text-center py-4" style="color:#888;">Your cart is empty.</div>
                                             @endif
                                         </div>
-                                        <div style="padding:15px; border-top:1px solid #eee; background:#fafafa;">
-                                            <a href="{{ route('cart') }}" class="solid-button w-100">Go To Cart</a>
+                                        <div style="padding:15px; border-top:1px solid #eee; background:#fafafa; border-bottom-left-radius:20px; border-bottom-right-radius:20px;">
+                                            @if(!empty($cartItems) && count($cartItems) > 0)
+                                                <a href="{{ route('cart') }}" id="cart-dropdown-action-btn" class="solid-button w-100">Go To Cart</a>
+                                            @else
+                                                <a href="{{ url('/products') }}" id="cart-dropdown-action-btn" class="solid-button w-100">Add Items</a>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>
                             </li>
                             <style>
-                            .small-cart-dropdown::-webkit-scrollbar {
-                                width: 6px;
-                                background: #f1f1f1;
+                            .cart-dropdown-wrapper {
+                                position: relative;
+                                display: inline-block;
                             }
-                            .small-cart-dropdown::-webkit-scrollbar-thumb {
-                                background: #ccc;
-                                border-radius: 3px;
+                            .small-cart-dropdown {
+                                border-radius: 20px !important;
+                                overflow: hidden !important;
+                            }
+                            .small-cart-dropdown,
+                            .small-cart-dropdown * {
+                                box-sizing: border-box;
+                            }
+                            .small-cart-dropdown span,
+                            .small-cart-dropdown del,
+                            .small-cart-dropdown .cart-original-price {
+                                position: static !important;
+                                display: inline !important;
+                                width: auto !important;
+                                height: auto !important;
+                                letter-spacing: normal !important;
+                            }
+                            .small-cart-dropdown del,
+                            .small-cart-dropdown .cart-original-price {
+                                font-weight: 400 !important;
+                                color: #858584 !important;
+                                text-decoration: line-through !important;
+                                margin-left: 8px !important;
+                                font-size: 13px !important;
+                            }
+                            .small-cart-dropdown::before {
+                                content: '';
+                                position: absolute;
+                                top: -20px;
+                                left: 0;
+                                width: 100%;
+                                height: 20px;
+                                background: transparent;
+                            }
+                            .small-cart-dropdown > div {
+                                scrollbar-width: thin;
+                                scrollbar-color: #cbd5e1 #f1f5f9;
+                            }
+                            .small-cart-dropdown::-webkit-scrollbar,
+                            .small-cart-dropdown *::-webkit-scrollbar {
+                                width: 6px;
+                                height: 6px;
+                            }
+                            .small-cart-dropdown::-webkit-scrollbar-track,
+                            .small-cart-dropdown *::-webkit-scrollbar-track {
+                                background: #f1f5f9;
+                                border-radius: 10px;
+                            }
+                            .small-cart-dropdown::-webkit-scrollbar-thumb,
+                            .small-cart-dropdown *::-webkit-scrollbar-thumb {
+                                background: #cbd5e1;
+                                border-radius: 10px;
+                            }
+                            .small-cart-dropdown::-webkit-scrollbar-thumb:hover,
+                            .small-cart-dropdown *::-webkit-scrollbar-thumb:hover {
+                                background: #94a3b8;
                             }
                             </style>
                             <script>
-                             function renderSmallCartDropdown(items) {
+                            function renderSmallCartDropdown(items) {
+                                var container = document.querySelector('#small-cart-dropdown > div');
+                                if (!container) return;
+
                                 var html = '';
-                                if (items.length > 0) {
+                                if (items && items.length > 0) {
                                     items.forEach(function(item) {
-                                        html += `<div class="cart-item d-flex align-items-center mb-2" style="border-bottom:1px solid #eee; padding-bottom:8px; position:relative;">
+                                        var formattedPrice = parseFloat(item.price || 0).toFixed(2);
+                                        var priceHtml = `${formattedPrice} {{ Helper::Settings('currency_symbol') }}`;
+                                        if (item.original_price && Number(item.original_price) > Number(item.price)) {
+                                            var formattedOrigPrice = parseFloat(item.original_price).toFixed(2);
+                                            priceHtml += ` <del class="cart-original-price">${formattedOrigPrice} {{ Helper::Settings('currency_symbol') }}</del>`;
+                                        }
+
+                                        html += `<div class="cart-item d-flex align-items-center mb-2" data-variant-id="${item.variant_id}" style="border-bottom:1px solid #eee; padding-bottom:8px; position:relative;">
                                             <div style="width:50px; height:50px; flex-shrink:0;">
                                                 <img src="${item.image}" alt="${item.name}" style="width:100%; height:100%; object-fit:cover; border-radius:4px;">
                                             </div>
                                             <div class="ms-2" style="flex:1;">
                                                 <div style="font-weight:600; font-size:15px;">${item.name}</div>
-                                                <div style="font-size:13px; color:#888;">Qty: ${item.qty}</div>
-                                                <div style="font-size:14px; color:#242424;">${item.price} {{ Helper::Settings('currency_symbol') }} </div>
+                                                <div class="cart-item-qty-display mini-cart-qty-${item.variant_id}" style="font-size:13px; color:#888;">Qty: ${item.qty}</div>
+                                                <div style="font-size:14px; color:#242424; font-weight:600;">${priceHtml}</div>
                                             </div>
-                                            <button class="delete-cart-item-btn" data-id="${item.id}" title="Remove"
+                                            <button class="delete-cart-item-btn" data-id="${item.id}" data-product-id="${item.product_id || ''}" data-encoded-product-id="${item.encoded_product_id || ''}" data-variant-id="${item.variant_id || ''}" title="Remove"
         style="background:none; border:none; cursor:pointer; padding:5px;">
-
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
             <path d="M3 6H21" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
             <path d="M8 6V4H16V6" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
@@ -779,79 +837,233 @@ if ($user_id) {
             <path d="M10 11V17" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
             <path d="M14 11V17" stroke="#ff4d4f" stroke-width="1.5" stroke-linecap="round"/>
         </svg>
-
     </button>
                                         </div>`;
                                     });
-                                                            // Handle delete icon click
-                                                            document.addEventListener('click', function(e) {
-                                                                if (e.target.closest('.delete-cart-item-btn')) {
-                                                                    var btn = e.target.closest('.delete-cart-item-btn');
-                                                                    var id = btn.getAttribute('data-id');
-                                                                    fetch('/cart/item/' + id, {
-                                                                        method: 'DELETE',
-                                                                        headers: {
-                                                                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]'),
-                                                                            'Accept': 'application/json'
-                                                                        }
-                                                                    })
-                                                                    .then(res => res.json())
-                                                                    .then(data => {
-                                                                        if (data.success) {
-                                                                            updateCartUI();
-                                                                        }
-                                                                    });
-                                                                }
-                                                            });
                                 } else {
                                     html = '<div class="text-center py-4" style="color:#888;">Your cart is empty.</div>';
                                 }
-                                document.querySelector('#small-cart-dropdown > div').innerHTML = html;
+                                container.innerHTML = html;
+
+                                var actionBtn = document.getElementById('cart-dropdown-action-btn');
+                                if (actionBtn) {
+                                    if (items && items.length > 0) {
+                                        actionBtn.href = "{{ route('cart') }}";
+                                        actionBtn.textContent = 'Go To Cart';
+                                    } else {
+                                        actionBtn.href = "{{ url('/products') }}";
+                                        actionBtn.textContent = 'Add Items';
+                                    }
+                                }
+                            }
+
+                            function showProductCartButton(pId, epId, vId) {
+                                // 1. Show matching .add-bucket on cards
+                                var bucketButtons = document.querySelectorAll('.add-bucket');
+                                bucketButtons.forEach(function(btn) {
+                                    var cardPId = btn.getAttribute('data-product-id');
+                                    var cardVId = btn.getAttribute('data-variant-id');
+
+                                    var productMatches = (epId && cardPId === String(epId)) || (pId && cardPId === String(pId));
+                                    var variantMatches = vId && cardVId && String(cardVId) === String(vId);
+
+                                    if (variantMatches || (productMatches && (!cardVId || !vId || String(cardVId) === String(vId)))) {
+                                        btn.style.display = 'flex';
+                                    }
+                                });
+
+                                // 2. Product Detail Page (#add-to-bucket and #go-to-cart)
+                                var detailAddBtn = document.getElementById('add-to-bucket');
+                                var detailGoBtn = document.getElementById('go-to-cart');
+                                var prodInput = document.getElementById('prod_ids');
+                                if (detailAddBtn && detailGoBtn) {
+                                    var detailPId = detailAddBtn.getAttribute('data-id') || (prodInput ? prodInput.value : '');
+                                    var checkedVar = document.querySelector("input[name='pack_size']:checked");
+                                    var detailVId = checkedVar ? checkedVar.value : '';
+
+                                    var productMatches = (epId && detailPId === String(epId)) || (pId && detailPId === String(pId));
+                                    var variantMatches = vId && detailVId && String(detailVId) === String(vId);
+
+                                    if (variantMatches || (productMatches && (!detailVId || !vId || String(detailVId) === String(vId)))) {
+                                        detailAddBtn.style.display = 'flex';
+                                        detailGoBtn.style.display = 'none';
+                                    }
+                                }
+                            }
+
+                            function syncPageCartButtons(items) {
+                                items = items || [];
+                                var inCartProducts = new Set();
+                                var inCartVariants = new Set();
+                                var inCartPairs = new Set();
+
+                                items.forEach(function(item) {
+                                    if (item.product_id) inCartProducts.add(String(item.product_id));
+                                    if (item.encoded_product_id) inCartProducts.add(String(item.encoded_product_id));
+                                    if (item.variant_id) {
+                                        inCartVariants.add(String(item.variant_id));
+                                        if (item.product_id) inCartPairs.add(String(item.product_id) + '_' + String(item.variant_id));
+                                        if (item.encoded_product_id) inCartPairs.add(String(item.encoded_product_id) + '_' + String(item.variant_id));
+                                    }
+                                });
+
+                                // 1. Sync card buttons (.add-bucket)
+                                var bucketButtons = document.querySelectorAll('.add-bucket');
+                                bucketButtons.forEach(function(btn) {
+                                    var pId = btn.getAttribute('data-product-id');
+                                    var vId = btn.getAttribute('data-variant-id');
+
+                                    var isInCart = false;
+                                    if (pId && vId && inCartPairs.has(String(pId) + '_' + String(vId))) {
+                                        isInCart = true;
+                                    } else if (vId && inCartVariants.has(String(vId))) {
+                                        isInCart = true;
+                                    } else if (pId && !vId && inCartProducts.has(String(pId))) {
+                                        isInCart = true;
+                                    }
+
+                                    if (isInCart) {
+                                        btn.style.display = 'none';
+                                    } else {
+                                        btn.style.display = 'flex';
+                                    }
+                                });
+
+                                // 2. Sync product detail page buttons
+                                var detailAddBtn = document.getElementById('add-to-bucket');
+                                var detailGoBtn = document.getElementById('go-to-cart');
+                                var prodInput = document.getElementById('prod_ids');
+                                if (detailAddBtn && detailGoBtn) {
+                                    var detailPId = detailAddBtn.getAttribute('data-id') || (prodInput ? prodInput.value : '');
+                                    var checkedVar = document.querySelector("input[name='pack_size']:checked");
+                                    var detailVId = checkedVar ? checkedVar.value : '';
+
+                                    var isInCart = false;
+                                    if (detailPId && detailVId && inCartPairs.has(String(detailPId) + '_' + String(detailVId))) {
+                                        isInCart = true;
+                                    } else if (detailVId && inCartVariants.has(String(detailVId))) {
+                                        isInCart = true;
+                                    } else if (detailPId && inCartProducts.has(String(detailPId))) {
+                                        isInCart = true;
+                                    }
+
+                                    if (isInCart) {
+                                        detailAddBtn.style.display = 'none';
+                                        detailGoBtn.style.display = 'flex';
+                                    } else {
+                                        detailAddBtn.style.display = 'flex';
+                                        detailGoBtn.style.display = 'none';
+                                    }
+                                }
                             }
 
                             function updateCartUI() {
-                                fetch('/cart/data')
-                                    .then(res => res.json())
+                                fetch("{{ route('cart.data') }}")
+                                    .then(res => {
+                                        if (!res.ok) {
+                                            throw new Error('HTTP error ' + res.status);
+                                        }
+                                        return res.json();
+                                    })
                                     .then(data => {
-                                        document.querySelector('.cart-item-total-count').textContent = data.count;
-                                        document.querySelector('.cart-item-total-count-floating').textContent = data.count;
-                                        renderSmallCartDropdown(data.items);
+                                        var count = (data && typeof data.count !== 'undefined') ? data.count : 0;
+                                        var countEls = document.querySelectorAll('.cart-item-total-count, .cart-item-total-count-floating');
+                                        countEls.forEach(function(el) { el.textContent = count; });
+
+                                        var items = data.items || [];
+                                        renderSmallCartDropdown(items);
+                                        syncPageCartButtons(items);
+                                    })
+                                    .catch(err => {
+                                        console.error('Error fetching cart data:', err);
                                     });
                             }
+                            window.updateCartUI = updateCartUI;
+
+                            window.updateMiniCartQty = function(variantId, qty) {
+                                if (!variantId) return;
+                                var qtyEls = document.querySelectorAll('.mini-cart-qty-' + variantId);
+                                qtyEls.forEach(function(el) {
+                                    el.textContent = 'Qty: ' + qty;
+                                });
+                            };
 
                             document.addEventListener('DOMContentLoaded', function() {
-                                var cartUrl = document.getElementById('cart-url');
+                                var wrapper = document.querySelector('.cart-dropdown-wrapper');
                                 var dropdown = document.getElementById('small-cart-dropdown');
-                                if(cartUrl && dropdown) {
-                                    cartUrl.addEventListener('mouseenter', function() {
+                                var hideTimer = null;
+
+                                if (wrapper && dropdown) {
+                                    function showDropdown() {
+                                        if (hideTimer) {
+                                            clearTimeout(hideTimer);
+                                            hideTimer = null;
+                                        }
                                         dropdown.style.display = 'block';
-                                    });
-                                    cartUrl.addEventListener('mouseleave', function() {
-                                        setTimeout(function() {
-                                            if(!dropdown.matches(':hover')) dropdown.style.display = 'none';
-                                        }, 200);
-                                    });
-                                    dropdown.addEventListener('mouseenter', function() {
-                                        dropdown.style.display = 'block';
-                                    });
-                                    dropdown.addEventListener('mouseleave', function() {
-                                        dropdown.style.display = 'none';
-                                    });
+                                    }
+
+                                    function scheduleHideDropdown() {
+                                        if (hideTimer) {
+                                            clearTimeout(hideTimer);
+                                        }
+                                        hideTimer = setTimeout(function() {
+                                            dropdown.style.display = 'none';
+                                        }, 300);
+                                    }
+
+                                    wrapper.addEventListener('mouseenter', showDropdown);
+                                    wrapper.addEventListener('mouseleave', scheduleHideDropdown);
+                                    dropdown.addEventListener('mouseenter', showDropdown);
+                                    dropdown.addEventListener('mouseleave', scheduleHideDropdown);
                                 }
-                                // Optionally, update cart UI on page load
+
+                                // Handle delete cart item via event delegation
+                                document.addEventListener('click', function(e) {
+                                    var btn = e.target.closest('.delete-cart-item-btn');
+                                    if (btn) {
+                                        var id = btn.getAttribute('data-id');
+                                        var prodId = btn.getAttribute('data-product-id');
+                                        var encProdId = btn.getAttribute('data-encoded-product-id');
+                                        var varId = btn.getAttribute('data-variant-id');
+
+                                        var tokenMeta = document.querySelector('meta[name="csrf-token"]');
+                                        var token = tokenMeta ? tokenMeta.getAttribute('content') : '{{ csrf_token() }}';
+                                        var deleteUrl = "{{ url('cart/item') }}/" + encodeURIComponent(id);
+
+                                        fetch(deleteUrl, {
+                                            method: 'DELETE',
+                                            headers: {
+                                                'X-CSRF-TOKEN': token,
+                                                'Accept': 'application/json'
+                                            }
+                                        })
+                                        .then(res => res.json())
+                                        .then(data => {
+                                            if (data && data.success) {
+                                                var pId = data.product_id || prodId;
+                                                var epId = data.encoded_product_id || encProdId;
+                                                var vId = data.variant_id || varId;
+                                                showProductCartButton(pId, epId, vId);
+
+                                                if (window.location.pathname.includes('/cart') || window.location.pathname.includes('/checkout')) {
+                                                    window.location.reload();
+                                                    return;
+                                                }
+
+                                                updateCartUI();
+                                            }
+                                        })
+                                        .catch(err => {
+                                            console.error('Error removing cart item:', err);
+                                        });
+                                    }
+                                });
+
+                                // Update cart UI on page load
                                 updateCartUI();
                             });
                             // Call updateCartUI() after AJAX add-to-cart success
                             </script>
-                            <li class="site_language">
-                                <select class="form-select" aria-label="site_language" name="LanguageChange"
-                                    id="langchange">
-                                    <option style="display:none"></option>
-                                    <option @if (\Session::get('language') == 1) {{ 'selected' }} @endif
-                                        value="1" selected="">EN</option>
-                                    <!-- <option @if (\Session::get('language') == 2) {{ 'selected' }} @endif value="2">FR</option> -->
-                                </select>
-                            </li>
                         </ul>
                     </div>
                 </div>
@@ -868,31 +1080,17 @@ if ($user_id) {
                     @endphp
                     @if (!empty($get_category))
                         @foreach ($get_category as $result)
-                            @php
-                                if (\Session::get('language') == 1) {
-                                    $category_title = $result->title;
-                                } else {
-                                    $category_title = $result->title_fr ? $result->title_fr : $result->title;
-                                }
-                            @endphp
+                            @php $category_title = $result->title; @endphp
                             <li class="nav-item @if ($result->subcategory->isNotEmpty()) {{ 'has-children ' }} @endif">
-                                <a href="{{ route('productlist', ['id' => Helper::encodeUrl($result->id)]) }}">{{ $category_title }}
+                                <a href="{{ route('products', ['categories' => Helper::encodeFilterId($result->id)]) }}">{{ $category_title }}
                                 </a>
                                 @if ($result->subcategory->isNotEmpty())
                                     <div class="sub-menu">
                                         <ul>
                                             @foreach ($result->subcategory as $sub_result)
-                                                @php
-                                                    if (\Session::get('language') == 1) {
-                                                        $subcategory_title = $sub_result->title;
-                                                    } else {
-                                                        $subcategory_title = $sub_result->title_fr
-                                                            ? $sub_result->title_fr
-                                                            : $sub_result->title;
-                                                    }
-                                                @endphp
+                                                @php $subcategory_title = $sub_result->title; @endphp
                                                 <li><a
-                                                        href="{{ route('productlist', ['id' => Helper::encodeUrl($result->id)]) }}?sid={{ Helper::encodeUrl($sub_result->id) }}">{{ ucfirst($subcategory_title) }}</a>
+                                                        href="{{ route('products', ['categories' => Helper::encodeFilterId($result->id), 'subcategories' => Helper::encodeFilterId($sub_result->id)]) }}">{{ ucfirst($subcategory_title) }}</a>
                                                 </li>
                                             @endforeach
                                         </ul>
@@ -985,7 +1183,17 @@ if ($user_id) {
 <!-- Site Content -->
 <main class="site-content">
     @push('after-scripts')
-        <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCkUOdZ5y7hMm0yrcCQoCvLwzdM6M8s5qk"></script>
+        <script>
+            window.googleMapsAuthFailed = false;
+            window.gm_authFailure = function() {
+                console.warn("Google Maps API auth failure / domain restriction. Falling back to OpenStreetMap...");
+                window.googleMapsAuthFailed = true;
+                if (typeof window.switchToLeafletMap === 'function') {
+                    window.switchToLeafletMap();
+                }
+            };
+        </script>
+        <script async defer src="https://maps.googleapis.com/maps/api/js?key={{ env('GOOGLE_MAPS_API_KEY', 'AIzaSyBwrXHtZoJ6y048ZwDBPrzgoKH0nmHHJLI') }}&libraries=places"></script>
         <script>
             $('.notification_btn').click(function(e) {
                 // Add and Remove class from body 

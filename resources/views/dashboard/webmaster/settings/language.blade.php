@@ -4,16 +4,7 @@
     </div>
     <div class="p-a-sm col-md-12">
         <div class="row">
-            {{-- 
-                <div class="col-sm-6">
-				<div class="form-group">
-					<label>{{ __('backend.defaultLanguage') }} : </label>
-                    <div>
-                        <select name="languages_by_default" class="form-control c-select"> @foreach (Helper::languagesList() as $ActiveLanguage) @if ($ActiveLanguage->box_status) <option value="{{ $ActiveLanguage->code }}" {{ ($WebmasterSetting->languages_by_default==$ActiveLanguage->code)?"selected='selected'":"" }}>{{ $ActiveLanguage->title }}</option> @endif @endforeach </select>
-                    </div>
-                </div>
-                </div> 
-            --}} 
+             
             {{-- 
                 <div class="col-sm-6">
                     <div class="form-group">
@@ -60,6 +51,11 @@
             <div class="col-sm-4" id="">
                 <label>Delivery Fee :</label> {!! Form::text('delivery_fee', $WebmasterSetting->delivery_fee, [ 'id' => 'delivery_fee', 'class' => 'form-control', 'dir' => 'ltr','maxlength'=>'4', 'onkeypress'=>"return isNumberBlock(event)"]) !!} @if ($errors->has('delivery_fee')) <span class="help-block">
                     <span style="color: red;" class='validate'>{{ $errors->first('delivery_fee') }}</span>
+                </span> @endif
+            </div>
+            <div class="col-sm-4" id="">
+                <label>Guest Daily Order Limit :</label> {!! Form::text('guest_daily_order_limit', $WebmasterSetting->guest_daily_order_limit, [ 'id' => 'guest_daily_order_limit', 'class' => 'form-control', 'dir' => 'ltr', 'maxlength' => '4', 'onkeypress' => "return isNumberBlock(event)"]) !!} @if ($errors->has('guest_daily_order_limit')) <span class="help-block">
+                    <span style="color: red;" class='validate'>{{ $errors->first('guest_daily_order_limit') }}</span>
                 </span> @endif
             </div>
             <div class="col-sm-4" id="facebook_link">
@@ -135,6 +131,9 @@
         $('#map_distance').on("input", function() {
             this.value = this.value.replace(/[^0-9\.]/g, '');
             $(this).val($(this).val().replace(/^\s+/g, ''));
+        });
+        $('#guest_daily_order_limit').on("input", function() {
+            this.value = this.value.replace(/[^0-9]/g, '');
         });
         function isNumberBlock(evt) {
             var charCode = (evt.which) ? evt.which : event.keyCode

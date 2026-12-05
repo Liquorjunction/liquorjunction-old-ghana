@@ -145,15 +145,10 @@ class ProductController extends Controller
                     'subcategory_id' => 'required',
                     'brand_id' => 'required',
                     'product_name' => 'required|max:150',
-                    'product_name_fr' => 'required|max:150',
                     'short_description' => 'required|max:150',
-                    'short_description_fr' => 'required',
                     'video' => 'mimes:mp4|max:20480',
                     'page_content' => 'required',
                     'property_images.*' => 'mimetypes:image/png,image/jpg,image/jpeg|max:2048',
-                    'short_description_fr' => 'nullable',
-                    'short_description_fr' => 'required|max:150',
-                    'page_content_fr' => 'required',
                     'prod_variant.*.variant_uof' => 'required',
                     'prod_variant.*.variant_size' => 'required',
                     'prod_variant.*.variant_price' => 'required',
@@ -171,13 +166,8 @@ class ProductController extends Controller
                     // 'page_content.required' => 'The long description field is required.',
                     // 'brand_id.required' => 'The brand field is required.',
                     // 'property_images.mimetypes' => 'The images must be in .png, .jpg or .jpeg format.',
-                    // 'page_content_fr.required' => 'The long description field is required.',
                     // 'qty.required' => 'The product qty field is required.',
-                    'product_name_fr.max' => 'The product name should be maximum of 150 charecters.',
-                    // 'short_description_fr.max' => 'The short description should be maximum of 150 charecters.',
                     // 'image.required' => 'The image field is requied',
-                    'short_description_fr' => 'The short description filed is required',
-                    'long_description_fr' => 'The long description filed is required',
                     'category_id.required' => 'The category field is required.',
                     'subcategory_id.required' => 'The subcategory field is required.',
                     'retail_price.required' => 'The original price field is required.',
@@ -192,9 +182,7 @@ class ProductController extends Controller
 
                     'property_images.mimetypes' => 'The images must be in .png, .jpg or .jpeg format.',
                     'property_images.*.mimetypes' => ['The images must be in .png, .jpg or .jpeg format.'],
-                    'page_content_fr.required' => 'The long description field is required.',
                     'product_qty.required' => 'The product qty field is required.',
-                    'product_name_fr.max' => 'The product name should be maximum of 150 characters.',
                     'prod_variant.*.variant_uof.required' => 'The unit field is required.',
                     'prod_variant.*.variant_size.required' => 'The variant size field is required.',
                     'prod_variant.*.variant_price.required' => 'The original price field is required.',
@@ -204,7 +192,6 @@ class ProductController extends Controller
                     'video.mimes' => 'The video must be in mp4',
                     'video.max' => 'The video should be less than 20 MB',
                     'short_description.max' => 'The short description should be maximum of 150 characters.',
-                    'short_description_fr.max' => 'The short description should be maximum of 150 characters.',
 
                 ],
                 // $priceRules = [
@@ -227,7 +214,6 @@ class ProductController extends Controller
                     // 'brand_id' => 'required',
                     // 'image'=>'required',
                     'product_name' => 'required|max:150',
-                    // 'product_name_fr' => 'required|max:40',
                     'short_description' => 'required|max:150',
                     // 'retail_price' => 'required',
                     // 'discount_price' => '',
@@ -236,15 +222,7 @@ class ProductController extends Controller
                     'property_images' => 'required',
                     'property_images.*' => 'required|mimetypes:image/png,image/jpg,image/jpeg|max:2048',
                     'page_content' => 'required',
-                    'product_name_fr' => 'required|nullable|max:150',
-                    'short_description_fr' => 'nullable',
-                    'short_description_fr' => 'required|max:150',
                     'video' => 'mimes:mp4| max:20480',
-
-
-                    'page_content_fr' => 'nullable',
-
-                    'page_content_fr' => 'required',
 
                     // 'product_qty' => 'required',
                     'prod_variant.*.variant_uof' => 'required',
@@ -265,11 +243,8 @@ class ProductController extends Controller
                     'property_images' => 'The image filed is reuired',
                     'property_images.mimetypes' => 'The images must be in .png, .jpg or .jpeg format.',
                     'property_images.*.mimetypes' => ['The images must be in .png, .jpg or .jpeg format.'],
-                    'page_content_fr.required' => 'The long description field is required.',
                     'qty.required' => 'The product qty field is required.',
-                    'product_name_fr.max' => 'The product name should be maximum of 150 characters.',
                     'short_description.max' => 'The short description should be maximum of 150 characters.',
-                    'short_description_fr.max' => 'The short description should be maximum of 150 characters.',
                     'prod_variant.*.variant_uof.required' => 'The unit field is required.',
                     'prod_variant.*.variant_size.required' => 'The variant size field is required.',
                     'prod_variant.*.variant_price.required' => 'The original price field is required.',
@@ -350,14 +325,10 @@ class ProductController extends Controller
         // $product->in_online = 1;
         // $product->in_store = 1;
         $product->is_product_bestseller = $request->input('is_product_bestseller');
-        $product->offer = $request->input('offer');
         $product->subcategory_id = $request->input('subcategory_id');
         $product->brand_id = $request->input('brand_id');
         $product->video = $videofileFinalName_ar;
         $product->sku = $sku;
-        $product->product_name_fr = $request->input('product_name_fr');
-        $product->short_description_fr = $request->input('short_description_fr');
-        $product->page_content_fr = $request->input('page_content_fr');
         $product->product_qty = $request->input('product_qty');
         $product->status = 1;
         $product->is_admin_approve = 0;
@@ -522,24 +493,13 @@ class ProductController extends Controller
                     // 'supplier_id' => $supplier_id,
                     'category_id' => $request->category_id,
                     'is_product_bestseller' => $request->input('is_product_bestseller') ? 1 : 0,
-                    'offer' => $request->input('offer') ? 1 : 0,
                     'subcategory_id' => $request->input('subcategory_id'),
                     'brand_id' => $request->input('brand_id'),
                     'video' => $videofileFinalName_ar,
-                    'product_name_fr' => $request->input('product_name_fr'),
-                    'short_description_fr' => $request->input('short_description_fr'),
-                    'page_content_fr' => $request->input('page_content_fr'),
                     'product_qty' => $request->input('product_qty'),
                 )
             );
 
-            $cart = Cart::where('product_id', $product_id)->where('status', 1)->update(
-                array(
-                    'total_price' => isset($request->discount_price) ? $request->discount_price : $request->retail_price,
-                    'product_price' => $request->retail_price,
-                    'offer_price' => @$request->discount_price,
-                )
-            );
 
             if (!empty($request->deleted_image)) {
                 // dd($request->deleted_image);
@@ -622,28 +582,24 @@ class ProductController extends Controller
                         ];
 
                         $get_variant_data = ProductVariants::where('id', $value['id'])->first();
-                        // if ($get_variant_data->variant_qty != "") {
-                        //     $getVqty = $get_variant_data->variant_qty + $value['variant_qty'];
-                        //     $getAqty = $getVqty - $get_variant_data->sold_qty;
+                        $soldQty = $get_variant_data ? max(0, (int)($get_variant_data->sold_qty ?? 0)) : 0;
+                        $enteredAvailableQty = max((int)($value['variant_qty'] ?? 0), 0);
 
-                        //     $variantData["variant_qty"] = $getVqty;
-                        //     $variantData["available_qty"] = $getAqty;
-                        // }
-
-                        $variantData["variant_qty"] = $value['variant_qty'];
-                        $variantData["available_qty"] = max($value['variant_qty'] - ($get_variant_data->sold_qty ?? 0), 0);
-
+                        $variantData["available_qty"] = $enteredAvailableQty;
+                        $variantData["sold_qty"] = $soldQty;
+                        $variantData["variant_qty"] = $enteredAvailableQty + $soldQty;
 
                         ProductVariants::where('id', $value['id'])->update($variantData);
                     } else {
+                        $enteredAvailableQty = max((int)($value['variant_qty'] ?? 0), 0);
                         $variantData = [
                             "product_id" => $product_id,
                             "variant_uof" => $value['variant_uof'],
                             "variant_size" => $value['variant_size'],
                             // "variant_size" => $variant_size,
                             "variant_price" => $value['variant_price'],
-                            "variant_qty" => $value['variant_qty'],
-                            "available_qty" => $value['variant_qty'],
+                            "variant_qty" => $enteredAvailableQty,
+                            "available_qty" => $enteredAvailableQty,
                             // "variant_discounted_price" => $value['variant_discounted_price'],
                         ];
                         ProductVariants::create($variantData);
@@ -775,34 +731,6 @@ class ProductController extends Controller
         \Alert::success('Success', __('This product '.($product->is_product_bestseller == '1' ? 'added to' : 'removed from').' best seller successfully'));
         
         $product->save();
-        // print_r($product);
-        // die;
-        return response()->json(['success' => 'true']);
-    }
-    
-    public function offervalue(Request $request)
-    {
-        $id = $request->id;
-        $product = Product::find($id);
-    
-        $offerCount = Product::activeProductsBasedOnRelations()->where('offer',1)->count();
-        // print_r($offerCount);
-        // die;
-        // $nonOfferBestsellerCount = Product::where('offer', '!=', 1)->where('is_product_bestseller', 1)->count();
-        // print_r($nonOfferBestsellerCount);
-        //  die;
-        // if ($product->$offerCount >= 10) {
-            if ($offerCount >= 20 && $product->offer == 0) {
-                return response()->json(['success' => 'false', 'message' => 'Offer product limit exceeded.']);
-        }
-    
-        $product->offer = $product->offer == '1' ? '0' : '1';
-        
-        \Alert::success('Success', __('This product '.($product->offer == '1' ? 'added to' : 'removed from').' the offer successfully'));
-    
-        $product->save();
-        // print_r($product);
-        // die;
         return response()->json(['success' => 'true']);
     }
     
@@ -841,9 +769,9 @@ class ProductController extends Controller
             // $sort = 'product_variants.variant_price';
             $sort = 'first_variant.variant_price';
         } elseif ($columnIndex == 7) {
-            $sort = 'product.is_product_bestseller';
+            $sort = 'variant_stock.available_qty';
         } elseif ($columnIndex == 8) {
-            $sort = 'product.offer';
+            $sort = 'product.is_product_bestseller';
         } elseif ($columnIndex == 9) {
             $sort = 'product.status';
 
@@ -866,6 +794,10 @@ class ProductController extends Controller
             LIMIT 1
         )');
 
+        $variantStock = DB::table('product_variants')
+            ->select('product_id', DB::raw('SUM(COALESCE(available_qty, GREATEST(CAST(variant_qty AS SIGNED) - COALESCE(CAST(sold_qty AS SIGNED), 0), 0))) as available_qty'))
+            ->groupBy('product_id');
+
         // $totalAr = DB::table('product')
         //     ->leftjoin('brand', 'brand.id', '=', 'product.brand_id') // Potential issue: Check this join
         //     ->leftjoin('categories', 'categories.id', '=', 'product.category_id')
@@ -887,12 +819,16 @@ class ProductController extends Controller
             ->leftJoinSub($firstVariant, 'first_variant', function ($join) {
                 $join->on('first_variant.product_id', '=', 'product.id');
             })
+            ->leftJoinSub($variantStock, 'variant_stock', function ($join) {
+                $join->on('variant_stock.product_id', '=', 'product.id');
+            })
             ->select(
                 'product.*',
                 'categories.title as product_category',
                 'brand.title as brand_name',
                 'sub_categories.title as product_subcategory',
-                'first_variant.variant_price as product_price'
+                'first_variant.variant_price as product_price',
+                'variant_stock.available_qty as available_qty'
             )
             ->where('product.status', '!=', '2');
 
@@ -927,25 +863,7 @@ class ProductController extends Controller
             ->skip($start)
             ->take($rowperpage)
             ->get();
-        $selectedBestSellers = $request->input('is_product_bestseller', []);
-        $selectedOffers = $request->input('offer', []);
 
-        // foreach ($selectedBestSellers as $productId) {
-        //     $product = Product::find($productId);
-        //     if ($product) {
-        //         // Update the 'is_product_bestseller' value in the database
-        //         Product::where('id', $product)->update(['is_product_bestseller' => 1]);
-        //     }else{
-        //         $product->update(['is_product_bestseller' => 0]);
-        //     }
-        // }
-
-        // foreach ($selectedOffers as $productId)product_price {
-        //     $product = Product::find($productId);
-        //     if ($product) {
-        //         $product->update(['offer_value' => true]);
-        //     }
-        // }
         $data_arr = [];
         $check_view_permission = @Helper::GetRolePermission(Auth::user()->user_type, 8, 'read');
         $check_creation_permission = @Helper::GetRolePermission(Auth::user()->user_type, 8, 'create');
@@ -975,16 +893,15 @@ class ProductController extends Controller
             if (isset($check_updation_permission) && $check_updation_permission) {
                 $options .= '<a class="btn btn-sm success paddingset" href="' . $productEdit . '" title="Edit"> <small><i class="material-icons" >&#xe3c9;</i> </small> </a>';
                 $best_seller = '<input type="checkbox" class="bestsellervalue" style = "cursor:pointer;"name="is_product_bestseller[]" value="' . $data->id . '" ' . ($data->is_product_bestseller ? 'checked' : '') . '>';
-                $offers = '<input type="checkbox" class ="offervalue" name="offer_value[]" style = "cursor:pointer;" value="' . $data->id . '" ' . ($data->offer ? 'checked' : '') . '>';
             } else {
                 $best_seller = '<span style="font-size:20px;">' . ($data->is_product_bestseller ? '&#10003;' : '&#10005;') . '</span>';
-                $offers = '<span style="font-size:20px;">' . ($data->offer ? '&#10003;' : '&#10005;') . '</span>';
             }
 
             if (isset($check_deletion_permission) && $check_deletion_permission) {
                 $options .= '<button class="btn btn-sm warning delete-school" title="Delete" data-id="' . $data->id . '" style="margin-left: -4px;"> <small><i class="material-icons">&#xe872;</i> </small> </button>';
             }
 
+            $availableQty = isset($data->available_qty) && $data->available_qty !== null ? (int)$data->available_qty : 0;
 
             $data_arr[] = array(
                 "checkbox" => '<label class="ui-check m-a-0"> <input type="checkbox" name="ids[]" value="' . $data->id . '" class="has-value" onchange="checkChange();" data-id="' . $data->id . '"><i class="dark-white"></i> <input class="form-control row_no has-value" name="row_ids[]" type="hidden" value="' . $data->id . '"> </label>',
@@ -994,9 +911,9 @@ class ProductController extends Controller
                 "product_subcategory" => isset($data->product_subcategory) ? $data->product_subcategory : '',
                 "brand_name" => isset($data->brand_name) ? $data->brand_name : '',
                 "product_price" => isset($data->product_price) ? $data->product_price . ' ' . @$settings->currency_symbol : '',
+                "available_qty" => $availableQty,
                 "sku" => isset($data->sku) ? $data->sku : '',
                 "bestseller" => isset($best_seller) ? $best_seller : '',
-                "offer_value" => isset($offers) ? $offers : '',
                 "status" => isset($status) ? $status : '',
                 "options" => isset($options) ? $options : '',
             );

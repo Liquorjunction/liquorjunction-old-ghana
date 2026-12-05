@@ -36,6 +36,8 @@ use App\Models\EmailTemplate;
 use App\Models\User;
 use GuzzleHttp\Client;
 use App\Models\TransactionTokens;
+use App\Models\Offers;
+use App\Models\Bogo;
 
 
 
@@ -64,14 +66,13 @@ static function getUserCartItems()
 
         $carts = \DB::table('cart')
             ->leftJoin('product', 'product.id', '=', 'cart.product_id')
-            ->leftJoin('product_image', function ($join) {
-                $join->on('product_image.product_id', '=', 'product.id')
-                     ->where('product_image.status', 1);
-            })
+            ->leftJoin('product_variants', 'product_variants.id', '=', 'cart.product_variant_id')
             ->select(
                 'cart.*',
                 'product.product_name',
-                'product_image.image'
+                'product_variants.variant_price',
+                'product_variants.variant_discounted_price',
+                \DB::raw('(SELECT image FROM product_image WHERE product_id = product.id AND status = 1 ORDER BY id ASC LIMIT 1) as image')
             )
             ->where('cart.user_id', $user->id)
             ->where('cart.status', 1)
@@ -79,34 +80,54 @@ static function getUserCartItems()
 
         foreach ($carts as $cart) {
 
-            // ✅ FINAL PRICE (single source of truth)
-            $price = $cart->product_price;
+            // Single source of truth: calculate price consistent with checkout & cart page
+            $originalPrice = (float)(
+                (!empty($cart->variant_price) && (float)$cart->variant_price > 0)
+                    ? $cart->variant_price
+                    : ($cart->product_price ?? 0)
+            );
+            $finalPrice = $originalPrice;
 
-            if ($cart->is_offer && !$cart->is_bogo) {
-                $price = $cart->offer_price ?? $price;
+            $isOffer = !empty($cart->is_offer);
+            $isBogo = !empty($cart->is_bogo);
+            $offerType = $cart->offer_type ?? null;
+            $discountAmount = (float)($cart->discount_amount ?? 0);
 
-                // Apply discount if exists
-                if (!empty($cart->discount_amount)) {
-                    if ($cart->offer_type == 'percentage') {
-                        $price -= ($price * $cart->discount_amount / 100);
+            if ($isOffer && !$isBogo) {
+                if ($offerType === 'flat') {
+                    if ($originalPrice > $discountAmount) {
+                        $finalPrice = max(0, $originalPrice - $discountAmount);
                     } else {
-                        $price -= $cart->discount_amount;
+                        // Flat discount exceeds or equals product price: do not apply!
+                        $finalPrice = $originalPrice;
+                        $isOffer = false;
                     }
+                } elseif ($offerType === 'percentage') {
+                    $finalPrice = max(0, $originalPrice - ($originalPrice * $discountAmount / 100));
                 }
+            } elseif (!empty($cart->variant_discounted_price) && (float)$cart->variant_discounted_price > 0) {
+                $finalPrice = (float)$cart->variant_discounted_price;
+            } elseif (!empty($cart->offer_price) && (float)$cart->offer_price > 0) {
+                $finalPrice = (float)$cart->offer_price;
             }
+
+            $qty = (int)($cart->quantity ?? 1);
 
             $cartItems[] = [
                 'id' => $cart->id,
+                'product_id' => $cart->product_id,
+                'encoded_product_id' => Helper::encodeUrl($cart->product_id),
                 'name' => $cart->product_name ?? 'Product',
                 'variant_id' => $cart->product_variant_id,
-                'qty' => $cart->quantity,
-                'price' => round($price, 2),
-                'total' => round($price * $cart->quantity, 2),
+                'qty' => $qty,
+                'price' => Helper::numberFormat($finalPrice),
+                'original_price' => Helper::numberFormat($originalPrice),
+                'total' => Helper::numberFormat($finalPrice * $qty),
 
-                'is_bogo' => $cart->is_bogo,
-                'is_offer' => $cart->is_offer,
-                'offer_type' => $cart->offer_type,
-                'discount_amount' => $cart->discount_amount,
+                'is_bogo' => $isBogo ? 1 : 0,
+                'is_offer' => $isOffer ? 1 : 0,
+                'offer_type' => $offerType,
+                'discount_amount' => $discountAmount,
 
                 'image' => $cart->image 
                     ? asset('uploads/product/' . $cart->image)
@@ -122,64 +143,70 @@ static function getUserCartItems()
     // =========================
     $sessionCart = session()->get('cart_info', []);
 
+    if (!empty($sessionCart)) {
 
-if (!empty($sessionCart)) {
+        foreach ($sessionCart as $product_id => $variants) {
 
-    foreach ($sessionCart as $product_id => $variants) {
-
-        // 🔥 Fetch product + image together
-        $product = \DB::table('product')
-            ->leftJoin('product_image', function ($join) {
-                $join->on('product_image.product_id', '=', 'product.id')
-                     ->where('product_image.status', 1);
-            })
-            ->select('product.product_name', 'product_image.image')
-            ->where('product.id', $product_id)
-            ->first();
-
-        foreach ($variants as $variant_id => $item) {
-
-            $variant = \DB::table('product_variants')
-                ->where('id', $variant_id)
+            // 🔥 Fetch product + image together
+            $product = \DB::table('product')
+                ->leftJoin('product_image', function ($join) {
+                    $join->on('product_image.product_id', '=', 'product.id')
+                         ->where('product_image.status', 1);
+                })
+                ->select('product.product_name', 'product_image.image')
+                ->where('product.id', $product_id)
                 ->first();
 
-            $price = $variant->variant_price ?? 0;
+            foreach ($variants as $variant_id => $item) {
 
-            if (!empty($item['is_offer']) && empty($item['is_bogo'])) {
-                $price = $variant->variant_discounted_price ?? $price;
+                $variant = \DB::table('product_variants')
+                    ->where('id', $variant_id)
+                    ->first();
 
-                if (!empty($item['discount_amount'])) {
-                    if ($item['offer_type'] == 'percentage') {
-                        $price -= ($price * $item['discount_amount'] / 100);
-                    } else {
-                        $price -= $item['discount_amount'];
+                $originalPrice = (float)($variant->variant_price ?? 0);
+                $finalPrice = $originalPrice;
+
+                $isOffer = !empty($item['is_offer']);
+                $isBogo = !empty($item['is_bogo']);
+                $offerType = $item['offer_type'] ?? null;
+                $discountAmount = (float)($item['discount_amount'] ?? 0);
+
+                if ($isOffer && !$isBogo) {
+                    if ($offerType === 'flat') {
+                        $finalPrice = max(0, $originalPrice - $discountAmount);
+                    } elseif ($offerType === 'percentage') {
+                        $finalPrice = max(0, $originalPrice - ($originalPrice * $discountAmount / 100));
                     }
+                } elseif (!empty($variant->variant_discounted_price) && (float)$variant->variant_discounted_price > 0) {
+                    $finalPrice = (float)$variant->variant_discounted_price;
                 }
+
+                $qty = (int)($item['quantity'] ?? 1);
+
+                $cartItems[] = [
+                    'id' => $product_id . '_' . $variant_id,
+                    'product_id' => $product_id,
+                    'encoded_product_id' => Helper::encodeUrl($product_id),
+                    'name' => $product->product_name ?? 'Product',
+                    'variant_id' => $variant_id,
+                    'qty' => $qty,
+                    'price' => Helper::numberFormat($finalPrice),
+                    'original_price' => Helper::numberFormat($originalPrice),
+                    'total' => Helper::numberFormat($finalPrice * $qty),
+
+                    'is_bogo' => $isBogo ? 1 : 0,
+                    'is_offer' => $isOffer ? 1 : 0,
+                    'offer_type' => $offerType,
+                    'discount_amount' => $discountAmount,
+
+                    // ✅ IMAGE FROM DB (same as logged-in user)
+                    'image' => !empty($product->image)
+                        ? asset('uploads/product/' . $product->image)
+                        : asset('assets/frontend/images/no-image.png'),
+                ];
             }
-
-            $qty = $item['quantity'] ?? 1;
-
-            $cartItems[] = [
-                'id' => $product_id . '_' . $variant_id,
-                'name' => $product->product_name ?? 'Product',
-                'variant_id' => $variant_id,
-                'qty' => $qty,
-                'price' => round($price, 2),
-                'total' => round($price * $qty, 2),
-
-                'is_bogo' => $item['is_bogo'] ?? 0,
-                'is_offer' => $item['is_offer'] ?? 0,
-                'offer_type' => $item['offer_type'] ?? null,
-                'discount_amount' => $item['discount_amount'] ?? null,
-
-                // ✅ IMAGE FROM DB (same as logged-in user)
-                'image' => !empty($product->image)
-                    ? asset('uploads/product/' . $product->image)
-                    : asset('assets/frontend/images/no-image.png'),
-            ];
         }
     }
-}
 
     return $cartItems;
 }
@@ -1159,7 +1186,10 @@ if (!empty($sessionCart)) {
                 'Authorization: key=' . $accesstoken,
                 'Content-Type: application/json'
             );
-            $ch = curl_init();
+            if (!function_exists('curl_init')) {
+            return $date;
+        }
+        $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, 'https://fcm.googleapis.com/fcm/send');
             curl_setopt($ch, CURLOPT_POST, true);
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
@@ -1252,7 +1282,7 @@ if (!empty($sessionCart)) {
         }
 
         if ($ip == "::1") {
-            $ip = $_SERVER['REMOTE_HOST'];
+            $ip = $_SERVER['REMOTE_HOST'] ?? $ip;
         }
 
         $ip = $_SERVER['REMOTE_ADDR'];
@@ -1583,9 +1613,12 @@ if (!empty($sessionCart)) {
         }
 
         if ($ip == "::1") {
-            $ip = $_SERVER['REMOTE_HOST'];
+            $ip = $_SERVER['REMOTE_HOST'] ?? $ip;
         }
 
+        if (!function_exists('curl_init')) {
+            return $date;
+        }
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, "http://www.geoplugin.net/json.gp?ip=" . $ip);
         curl_setopt($ch, CURLOPT_HEADER, 0);
@@ -1636,10 +1669,39 @@ if (!empty($sessionCart)) {
         }
     }
 
+    static function encodeFilterId($id)
+    {
+        if (empty($id) && $id !== 0 && $id !== "0") return "";
+        $id = intval($id);
+        $key = 739215;
+        return rtrim(strtr(base64_encode(pack("N", $id ^ $key)), "+/", "-_"), "=");
+    }
+
+    static function decodeFilterId($hash)
+    {
+        if (empty($hash) && $hash !== 0 && $hash !== "0") return null;
+        if (is_numeric($hash)) return intval($hash);
+        $key = 739215;
+        $raw = base64_decode(strtr($hash, "-_", "+/"));
+        if (strlen($raw) === 4) {
+            $arr = unpack("N", $raw);
+            if (isset($arr[1])) {
+                return $arr[1] ^ $key;
+            }
+        }
+        $plain = base64_decode($hash);
+        return is_numeric($plain) ? intval($plain) : null;
+    }
+
     static function encodeUrl($str)
     {
         $encode = str_replace('=', '', base64_encode($str));
         return $encode;
+    }
+
+    static function decodeUrl($str)
+    {
+        return base64_decode($str);
     }
 
     static function getUnitById($id)
@@ -1652,25 +1714,10 @@ if (!empty($sessionCart)) {
 
     static function language($keys)
     {
-        $general_setting = Helper::Settings('language_id');
-
-        if (Session::get('language') == null && $general_setting == 2) {
-            Session::put('language', 2);
-        }
-
-        if (Session::get('language') == null && $general_setting == 1) {
-            Session::put('language', 1);
-        }
-
         $get_result = Label::where(['status' => 1, 'label_name' => $keys, 'label_type' => 1])->first();
 
         if (!empty($get_result)) {
-            if (Session::get('language') == 2) {
-                $label = ($get_result->label_value_fr) ? $get_result->label_value_fr : $get_result->label_value;
-            } else {
-                $label = $get_result->label_value;
-            }
-            return $label;
+            return $get_result->label_value ?: "";
         } else {
             return "";
         }
@@ -2010,7 +2057,7 @@ if (!empty($sessionCart)) {
     }
 
 
-   public static function getCartOfferType($variant_id)
+    public static function getCartOfferType($variant_id)
     {
         $get_cart_array = Session::get('cart_info');
         foreach ($get_cart_array as $key => $variant_array) {
@@ -2040,20 +2087,384 @@ if (!empty($sessionCart)) {
     public static function getCartOfferStatus($variant_id)
     {
         $get_cart_array = Session::get('cart_info');
-        foreach ($get_cart_array as $key => $variant_array) {
-            foreach ($variant_array as $key1 => $item) {
-                if ($key1 == $variant_id && isset($item['is_offer'])) {
-                    return (int) $item['is_offer'];
+        if (!empty($get_cart_array) && is_array($get_cart_array)) {
+            foreach ($get_cart_array as $key => $variant_array) {
+                if (is_array($variant_array)) {
+                    foreach ($variant_array as $key1 => $item) {
+                        if ($key1 == $variant_id && isset($item['is_offer'])) {
+                            return (int) $item['is_offer'];
+                        }
+                    }
                 }
             }
         }
         return 0;
     }
 
+    /**
+     * Get active BOGO for a product based on priority:
+     * Priority 1: Specific Product ID
+     * Priority 2: Subcategory
+     * Priority 3: Category (without subcategory constraint)
+     * Priority 4: Brand
+     */
+    public static function getProductActiveBogo($productId, $categoryId = null, $subcategoryId = null, $brandId = null){
+        if ($categoryId === null || $brandId === null) {
+            $prod = DB::table('product')->where('id', $productId)->first(['id', 'category_id', 'subcategory_id', 'brand_id']);
+            if (!$prod) {
+                return null;
+            }
+            $categoryId = $prod->category_id;
+            $subcategoryId = $prod->subcategory_id;
+            $brandId = $prod->brand_id;
+        }
+
+        $today = Carbon::now()->toDateString();
+
+        return Bogo::where('status', 1)
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today)
+            ->where(function ($query) use ($productId, $categoryId, $subcategoryId, $brandId) {
+                $query->where('product_id', $productId);
+
+                if (!empty($subcategoryId)) {
+                    $query->orWhere('subcategory_id', $subcategoryId);
+                }
+
+                if (!empty($categoryId)) {
+                    $query->orWhere(function ($q) use ($categoryId) {
+                        $q->whereNull('subcategory_id')->where('category_id', $categoryId);
+                    });
+                }
+
+                if (!empty($brandId)) {
+                    $query->orWhere('brand_id', $brandId);
+                }
+            })
+            ->orderByRaw("CASE 
+                WHEN product_id IS NOT NULL AND product_id > 0 THEN 1 
+                WHEN subcategory_id IS NOT NULL AND subcategory_id > 0 THEN 2 
+                WHEN category_id IS NOT NULL AND category_id > 0 THEN 3 
+                WHEN brand_id IS NOT NULL AND brand_id > 0 THEN 4 
+                ELSE 5 END ASC, id DESC")
+            ->first();
+    }
+
+    /**
+     * Get active Offer for a product based on priority:
+     * Priority 1: Specific Product ID
+     * Priority 2: Subcategory
+     * Priority 3: Category (without subcategory constraint)
+     * Priority 4: Brand
+     *
+     * Validates: (start_date IS NULL OR start_date <= today) AND expiry_date >= today
+     * Business Rule: For flat discount, product price must be strictly greater than dis_amount (dis_amount < price).
+     * If a flat offer discount exceeds or equals price, it is skipped so another lower or percentage offer can apply.
+     */
+    public static function getProductActiveOffer($productId, $categoryId = null, $subcategoryId = null, $brandId = null, $price = null){
+        if ($categoryId === null || $brandId === null || $price === null) {
+            $prod = DB::table('product')->where('id', $productId)->first(['id', 'category_id', 'subcategory_id', 'brand_id']);
+            if (!$prod) {
+                return null;
+            }
+            if ($categoryId === null) $categoryId = $prod->category_id;
+            if ($subcategoryId === null) $subcategoryId = $prod->subcategory_id;
+            if ($brandId === null) $brandId = $prod->brand_id;
+
+            if ($price === null) {
+                $variantPrice = DB::table('product_variants')
+                    ->where('product_id', $productId)
+                    ->where('status', 1)
+                    ->orderBy('id', 'asc')
+                    ->value('variant_price');
+                $price = $variantPrice ? (float)$variantPrice : null;
+            }
+        }
+
+        $today = Carbon::now()->toDateString();
+        $numericPrice = ($price !== null && is_numeric($price)) ? (float)$price : null;
+
+        $query = Offers::where('status', 1)
+            ->where(function ($q) use ($today) {
+                $q->whereNull('start_date')->orWhereDate('start_date', '<=', $today);
+            })
+            ->whereDate('expiry_date', '>=', $today)
+            ->where(function ($query) use ($productId, $categoryId, $subcategoryId, $brandId) {
+                $query->where('product_id', $productId);
+
+                if (!empty($subcategoryId)) {
+                    $query->orWhere('subcategory_id', $subcategoryId);
+                }
+
+                if (!empty($categoryId)) {
+                    $query->orWhere(function ($q) use ($categoryId) {
+                        $q->whereNull('subcategory_id')->where('category_id', $categoryId);
+                    });
+                }
+
+                if (!empty($brandId)) {
+                    $query->orWhere('brand_id', $brandId);
+                }
+            });
+
+        // Business Rule: Flat discount cannot exceed or equal the product price (dis_amount < price)
+        if ($numericPrice !== null && $numericPrice > 0) {
+            $query->where(function ($q) use ($numericPrice) {
+                $q->where('offer_type', '!=', 'flat')
+                  ->orWhere('dis_amount', '<', $numericPrice);
+            });
+        }
+
+        return $query->orderByRaw("CASE 
+                WHEN product_id IS NOT NULL AND product_id > 0 THEN 1 
+                WHEN subcategory_id IS NOT NULL AND subcategory_id > 0 THEN 2 
+                WHEN category_id IS NOT NULL AND category_id > 0 THEN 3 
+                WHEN brand_id IS NOT NULL AND brand_id > 0 THEN 4 
+                ELSE 5 END ASC, dis_amount DESC, id DESC")
+            ->first();
+    }
+
+    /**
+     * Resolve final deal for a product:
+     * BOGO takes precedence over Regular Offer (BOGO > Offer).
+     * Inside BOGO: Product > Subcategory > Category > Brand
+     * Inside Offer: Product > Subcategory > Category > Brand
+     * Business Rule: For flat discount, product price must be strictly greater than dis_amount.
+     */
+    public static function resolveProductDeal($productId, $categoryId = null, $subcategoryId = null, $brandId = null, $price = null){
+        $bogo = self::getProductActiveBogo($productId, $categoryId, $subcategoryId, $brandId);
+        if ($bogo) {
+            return [
+                'is_bogo' => true,
+                'bogo' => $bogo,
+                'is_offer' => false,
+                'offer' => null,
+                'offer_type' => null,
+                'discount_amount' => 0,
+            ];
+        }
+
+        $offer = self::getProductActiveOffer($productId, $categoryId, $subcategoryId, $brandId, $price);
+        if ($offer) {
+            return [
+                'is_bogo' => false,
+                'bogo' => null,
+                'is_offer' => true,
+                'offer' => $offer,
+                'offer_type' => $offer->offer_type,
+                'discount_amount' => $offer->dis_amount,
+            ];
+        }
+
+        return [
+            'is_bogo' => false,
+            'bogo' => null,
+            'is_offer' => false,
+            'offer' => null,
+            'offer_type' => null,
+            'discount_amount' => 0,
+        ];
+    }
+
+    /**
+     * Real-time sync of active Offers and BOGO deals on cart items.
+     * If an offer has expired, is deactivated, or flat threshold is violated,
+     * it updates the cart item in real-time to remove the expired discount or
+     * apply any new active deal.
+     * Supports logged-in user database carts, API guest carts (by uniqid),
+     * web guest session carts ('cart_info'), and Buy Now sessions ('buy_now_info').
+     */
+    public static function syncCartDeals($userId = null, $uniqid = null)
+    {
+        // 1. Database Cart: Logged-in user or API guest with uniqid
+        if (!empty($userId) || !empty($uniqid)) {
+            $query = Cart::where('status', 1);
+            if (!empty($userId)) {
+                $query->where('user_id', $userId);
+            } else {
+                $query->where('uniqid', $uniqid);
+            }
+            $cartItems = $query->get();
+
+            foreach ($cartItems as $cartItem) {
+                $variant = ProductVariants::find($cartItem->product_variant_id);
+                if (!$variant) continue;
+
+                $product = Product::find($cartItem->product_id);
+                if (!$product) continue;
+
+                $deal = self::resolveProductDeal(
+                    $product->id,
+                    $product->category_id,
+                    $product->subcategory_id,
+                    $product->brand_id,
+                    $variant->variant_price
+                );
+
+                $newBogo = $deal['is_bogo'] ? 1 : 0;
+                $newOffer = (!$deal['is_bogo'] && $deal['is_offer']) ? 1 : 0;
+                $newOfferType = $newOffer ? $deal['offer_type'] : null;
+                $newDiscountAmount = $newOffer ? $deal['discount_amount'] : null;
+
+                $qty = (int) $cartItem->quantity;
+                $varint_pro_price = $variant->variant_price;
+                $offer_price = $variant->variant_discounted_price;
+
+                if ($variant->variant_discounted_price != '' && $variant->variant_discounted_price != 0.00) {
+                    $tcart_price = $variant->variant_discounted_price * $qty;
+                } else {
+                    $tcart_price = $variant->variant_price * $qty;
+                }
+
+                $needsUpdate = false;
+                if (
+                    $cartItem->is_bogo != $newBogo ||
+                    $cartItem->is_offer != $newOffer ||
+                    $cartItem->offer_type != $newOfferType ||
+                    $cartItem->discount_amount != $newDiscountAmount ||
+                    $cartItem->product_price != $varint_pro_price
+                ) {
+                    $needsUpdate = true;
+                }
+
+                if ($needsUpdate) {
+                    $cartItem->is_bogo = $newBogo;
+                    $cartItem->is_offer = $newOffer;
+                    $cartItem->offer_type = $newOfferType;
+                    $cartItem->discount_amount = $newDiscountAmount;
+                    $cartItem->product_price = $varint_pro_price;
+                    $cartItem->offer_price = $offer_price;
+                    $cartItem->total_price = $tcart_price;
+                    $cartItem->save();
+                }
+            }
+        }
+
+        // 2. Web Guest Session Cart: Session::get('cart_info')
+        if (Session::has('cart_info')) {
+            $cart_info = Session::get('cart_info');
+            if (!empty($cart_info) && is_array($cart_info)) {
+                $changed = false;
+                foreach ($cart_info as $productId => &$variants) {
+                    if (!is_array($variants)) continue;
+                    $product = Product::find($productId);
+                    if (!$product) continue;
+
+                    foreach ($variants as $variantId => &$itemData) {
+                        if (!is_array($itemData)) continue;
+                        $variant = ProductVariants::find($variantId);
+                        if (!$variant) continue;
+
+                        $deal = self::resolveProductDeal(
+                            $product->id,
+                            $product->category_id,
+                            $product->subcategory_id,
+                            $product->brand_id,
+                            $variant->variant_price
+                        );
+
+                        $newBogo = $deal['is_bogo'] ? 1 : 0;
+                        $newOffer = (!$deal['is_bogo'] && $deal['is_offer']) ? 1 : 0;
+                        $newOfferType = $newOffer ? $deal['offer_type'] : null;
+                        $newDiscountAmount = $newOffer ? $deal['discount_amount'] : null;
+
+                        if (
+                            ($itemData['is_bogo'] ?? 0) != $newBogo ||
+                            ($itemData['is_offer'] ?? 0) != $newOffer ||
+                            ($itemData['offer_type'] ?? null) != $newOfferType ||
+                            ($itemData['discount_amount'] ?? null) != $newDiscountAmount
+                        ) {
+                            $itemData['is_bogo'] = $newBogo;
+                            $itemData['is_offer'] = $newOffer;
+                            $itemData['offer_type'] = $newOfferType;
+                            $itemData['discount_amount'] = $newDiscountAmount;
+                            $changed = true;
+                        }
+                    }
+                }
+                if ($changed) {
+                    Session::put('cart_info', $cart_info);
+                }
+            }
+        }
+
+        // 3. Web Buy Now Session: Session::get('buy_now_info')
+        if (Session::has('buy_now_info')) {
+            $buyNow = Session::get('buy_now_info');
+            if (!empty($buyNow['product_id']) && !empty($buyNow['variantId'])) {
+                $product = Product::find($buyNow['product_id']);
+                $variant = ProductVariants::find($buyNow['variantId']);
+                if ($product && $variant) {
+                    $deal = self::resolveProductDeal(
+                        $product->id,
+                        $product->category_id,
+                        $product->subcategory_id,
+                        $product->brand_id,
+                        $variant->variant_price
+                    );
+                    $newBogo = $deal['is_bogo'] ? 1 : 0;
+                    $newOffer = (!$deal['is_bogo'] && $deal['is_offer']) ? 1 : 0;
+                    $newOfferType = $newOffer ? $deal['offer_type'] : null;
+                    $newDiscountAmount = $newOffer ? $deal['discount_amount'] : null;
+
+                    if (
+                        ($buyNow['is_bogo'] ?? 0) != $newBogo ||
+                        ($buyNow['is_offer'] ?? 0) != $newOffer ||
+                        ($buyNow['offer_type'] ?? null) != $newOfferType ||
+                        ($buyNow['discount_amount'] ?? null) != $newDiscountAmount
+                    ) {
+                        $buyNow['is_bogo'] = $newBogo;
+                        $buyNow['is_offer'] = $newOffer;
+                        $buyNow['offer_type'] = $newOfferType;
+                        $buyNow['discount_amount'] = $newDiscountAmount;
+                        Session::put('buy_now_info', $buyNow);
+                    }
+                }
+            }
+        }
+    }
+
     static function getUserCartQuantity($variantId, $user_id)
     {
-        $cart_varinat_info = Cart::where('cart.product_variant_id', $variantId)->where('cart.user_id', $user_id)->where('cart.status', 1)->first();
-        return $cart_varinat_info->quantity;
+        if (!empty($user_id)) {
+            $cart_varinat_info = Cart::where('cart.product_variant_id', $variantId)
+                ->where('cart.user_id', $user_id)
+                ->where('cart.status', 1)
+                ->first();
+            if ($cart_varinat_info) {
+                return (int) $cart_varinat_info->quantity;
+            }
+        }
+
+        // Check guest cart in session ('cart_info')
+        $sessionCart = Session::get('cart_info');
+        if (!empty($sessionCart) && is_array($sessionCart)) {
+            foreach ($sessionCart as $productId => $variants) {
+                if (is_array($variants)) {
+                    foreach ($variants as $vid => $item) {
+                        if ((int)$vid === (int)$variantId) {
+                            if (is_array($item) && isset($item['quantity'])) {
+                                return (int) $item['quantity'];
+                            } elseif (is_array($item) && isset($item['qty'])) {
+                                return (int) $item['qty'];
+                            } elseif (is_numeric($item)) {
+                                return (int) $item;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check Buy Now session
+        if (Session::has('buy_now_info')) {
+            $buyNow = Session::get('buy_now_info');
+            if (isset($buyNow['variantId']) && (int)$buyNow['variantId'] === (int)$variantId) {
+                return (int) ($buyNow['quantity'] ?? 1);
+            }
+        }
+
+        return 0;
     }
 
     static function sendTwilioSMS($to, $message)
@@ -2091,12 +2502,7 @@ if (!empty($sessionCart)) {
     static function getOrderStatus($id)
     {
         $order_status = DB::table('order_status')->where('id', $id)->first();
-        if (Session::get('language') == 2) {
-            $status =  $order_status->name_fr;
-        } else {
-            $status = $order_status->name;
-        }
-        return $status;
+        return $order_status ? $order_status->name : '';
     }
 
     static function paymentStatusLabel($status)
@@ -2221,26 +2627,22 @@ if (!empty($sessionCart)) {
             ],
         ];
         $dataString = json_encode($data);
-        $headers = [
-            'Authorization: key=' . $SERVER_API_KEY,
-            'Content-Type: application/json',
-        ];
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, 'https://fcm.googleapis.com/fcm/send');
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, $dataString);
-        $response = curl_exec($ch);
+        $client = new Client();
 
-        if ($response === false) {
-            $result_noti = 0;
-        } else {
-            $result_noti = 1;
+        try {
+            $client->post('https://fcm.googleapis.com/fcm/send', [
+                'headers' => [
+                    'Authorization' => 'key=' . $SERVER_API_KEY,
+                    'Content-Type' => 'application/json',
+                ],
+                'body' => $dataString,
+                'verify' => false,
+                'http_errors' => false,
+            ]);
+            return 1;
+        } catch (\Throwable $e) {
+            return 0;
         }
-        return $result_noti;
     }
 
     static function dateTz($date)
@@ -2363,6 +2765,9 @@ if (!empty($sessionCart)) {
             </Services>
         </API3G>';
         
+        if (!function_exists('curl_init')) {
+            return $date;
+        }
         $ch = curl_init();
     
         if (!$ch) {
@@ -2438,6 +2843,9 @@ if (!empty($sessionCart)) {
         $endpoint = "https://secure.3gdirectpay.com/API/v6/";
         $xmlData = Helper::verifyTransactionXmlPayload($token);
 
+        if (!function_exists('curl_init')) {
+            return $date;
+        }
         $ch = curl_init();
 
         if (!$ch) {
@@ -2499,5 +2907,240 @@ if (!empty($sessionCart)) {
         $xmlPayload = '<?xml version="1.0" encoding="utf-8"?><API3G><CompanyToken>4CF16A78-27EA-47A7-B1D4-6E52343C8DC1</CompanyToken><Request>verifyToken</Request><TransactionToken>' . $token . '</TransactionToken></API3G>';
 
         return $xmlPayload;
+    }
+
+
+    protected static $countriesCache = null;
+
+    /**
+     * Deduplicate repeated consecutive words (e.g. "Ajmer Ajmer" -> "Ajmer", "305004 305004" -> "305004")
+     */
+    public static function deduplicateConsecutiveWords($string)
+    {
+        return preg_replace('/\b(\w+)(?:\s+\1\b)+/i', '$1', trim((string)$string));
+    }
+
+    /**
+     * Parse, clean, deduplicate and format an order delivery_address or billing_address string.
+     * Returns ['name', 'phone', 'address', 'lat', 'lng', 'parts']
+     */
+    public static function formatOrderAddress($rawAddress, $fallbackPhone = null)
+    {
+        if (empty($rawAddress)) {
+            return [
+                'name' => '',
+                'phone' => $fallbackPhone ? trim($fallbackPhone) : '',
+                'address' => '',
+                'lat' => null,
+                'lng' => null,
+                'parts' => [],
+            ];
+        }
+
+        $rawAddress = trim((string)$rawAddress);
+
+        if (strpos($rawAddress, ',|') === false) {
+            $cleanSingle = self::deduplicateConsecutiveWords($rawAddress);
+            return [
+                'name' => '',
+                'phone' => $fallbackPhone ? trim($fallbackPhone) : '',
+                'address' => $cleanSingle,
+                'lat' => null,
+                'lng' => null,
+                'parts' => [$cleanSingle],
+            ];
+        }
+
+        $rawParts = explode(',|', $rawAddress);
+        $parts = array_values(array_filter(array_map('trim', $rawParts), 'strlen'));
+
+        $name = '';
+        $phone = '';
+        $lat = null;
+        $lng = null;
+
+        // 1. First element is Customer Name
+        if (!empty($parts)) {
+            $name = array_shift($parts);
+        }
+
+        // 2. Extract Latitude & Longitude from the end if present
+        $pCount = count($parts);
+        if ($pCount >= 2) {
+            $possibleLng = $parts[$pCount - 1];
+            $possibleLat = $parts[$pCount - 2];
+            if (is_numeric($possibleLat) && is_numeric($possibleLng)) {
+                $latF = (float)$possibleLat;
+                $lngF = (float)$possibleLng;
+                if ($latF >= -90 && $latF <= 90 && $lngF >= -180 && $lngF <= 180) {
+                    $lng = array_pop($parts);
+                    $lat = array_pop($parts);
+                }
+            }
+        }
+
+        // 3. Extract Phone Number from parts (Starts with '+' or contains valid phone digits)
+        foreach ($parts as $k => $part) {
+            $cleanPart = trim($part);
+            if (strpos($cleanPart, '+') === 0 && preg_match('/^\+[0-9\s\-\(\)]{6,}$/', $cleanPart)) {
+                if (empty($phone)) {
+                    $phone = $cleanPart;
+                }
+                unset($parts[$k]);
+            }
+        }
+        $parts = array_values($parts);
+        if (empty($phone) && !empty($fallbackPhone)) {
+            $phone = trim($fallbackPhone);
+        }
+
+        // 4. Deduplicate duplicate consecutive words inside each part
+        foreach ($parts as $k => $part) {
+            $parts[$k] = self::deduplicateConsecutiveWords($part);
+        }
+
+        // 5. Clean and deduplicate tokens across segments
+        if (self::$countriesCache === null) {
+            try {
+                self::$countriesCache = \Illuminate\Support\Facades\DB::table('countries')
+                    ->where('status', 1)
+                    ->pluck('name')
+                    ->map(fn($c) => strtolower(trim($c)))
+                    ->toArray();
+            } catch (\Throwable $e) {
+                self::$countriesCache = [];
+            }
+        }
+        $countries = self::$countriesCache ?: [];
+
+        $assembledTokens = [];
+        $seenTokens = [];
+
+        foreach ($parts as $partIndex => $part) {
+            $segments = array_map('trim', explode(',', $part));
+            foreach ($segments as $seg) {
+                $seg = self::deduplicateConsecutiveWords($seg);
+                if ($seg === '') continue;
+
+                $lowerSeg = strtolower($seg);
+                if (isset($seenTokens[$lowerSeg])) {
+                    continue;
+                }
+
+                // If street address already ends with this token (e.g. street is "Vaishali Nagar ajmer" and seg is "ajmer"),
+                // trim it from the street so we don't repeat the word
+                if (!empty($assembledTokens)) {
+                    $first = &$assembledTokens[0];
+                    if (preg_match('/\s+' . preg_quote($seg, '/') . '$/i', $first)) {
+                        $first = preg_replace('/\s+' . preg_quote($seg, '/') . '$/i', '', $first);
+                    }
+                }
+
+                $alreadyIncluded = false;
+                foreach ($assembledTokens as $existing) {
+                    if (strcasecmp($existing, $seg) === 0) {
+                        $alreadyIncluded = true;
+                        break;
+                    }
+                }
+
+                if (!$alreadyIncluded) {
+                    $seenTokens[$lowerSeg] = true;
+                    $assembledTokens[] = $seg;
+                }
+            }
+        }
+
+        // 6. Move country to the end if it was placed early
+        $countryIdx = -1;
+        for ($i = 0; $i < count($assembledTokens) - 1; $i++) {
+            if (in_array(strtolower($assembledTokens[$i]), $countries)) {
+                $countryIdx = $i;
+                break;
+            }
+        }
+        if ($countryIdx !== -1) {
+            $cName = $assembledTokens[$countryIdx];
+            array_splice($assembledTokens, $countryIdx, 1);
+            $assembledTokens[] = $cName;
+        }
+
+        $formattedAddress = implode(', ', $assembledTokens);
+
+        return [
+            'name' => $name,
+            'phone' => $phone,
+            'address' => $formattedAddress,
+            'lat' => $lat,
+            'lng' => $lng,
+            'parts' => $assembledTokens,
+        ];
+    }
+
+    /**
+     * Format a UserAddress or UserBillAddress instance into clean, non-repetitive address lines or single string.
+     */
+    public static function formatUserAddress($data, $asHtml = true)
+    {
+        if (!$data) return '';
+
+        $street = self::deduplicateConsecutiveWords(is_object($data) ? ($data->address ?? '') : ($data['address'] ?? ''));
+        $area = self::deduplicateConsecutiveWords(is_object($data) ? (@$data->area->title ?? '') : ($data['area_title'] ?? ''));
+        $city = self::deduplicateConsecutiveWords(is_object($data) ? ($data->city ?? '') : ($data['city'] ?? ''));
+        $region = self::deduplicateConsecutiveWords(is_object($data) ? (@$data->region->title ?? '') : ($data['region_title'] ?? ''));
+        $zip = self::deduplicateConsecutiveWords(is_object($data) ? ($data->zip_code ?? '') : ($data['zip_code'] ?? ''));
+        $country = self::deduplicateConsecutiveWords(is_object($data) ? (@$data->country->name ?? '') : ($data['country_name'] ?? ''));
+
+        // Break street address by comma to filter out redundant parts already present in street
+        $segments = array_values(array_filter(array_map('trim', explode(',', $street)), 'strlen'));
+        $cleanStreetSegments = [];
+        foreach ($segments as $seg) {
+            $lower = strtolower($seg);
+            if ($country && $lower === strtolower($country)) continue;
+            if ($region && $lower === strtolower($region)) continue;
+            if ($area && $lower === strtolower($area)) continue;
+            if ($city && $lower === strtolower($city)) continue;
+            $cleanStreetSegments[] = $seg;
+        }
+
+        if (empty($cleanStreetSegments)) {
+            $cleanStreetSegments = $segments;
+        }
+        $primaryStreet = implode(', ', $cleanStreetSegments);
+
+        // Locality / Area / City / Zip
+        $localityParts = [];
+        if (!empty($area)) {
+            $localityParts[] = $area;
+        }
+        if (!empty($city) && strcasecmp($city, $area) !== 0) {
+            $localityParts[] = $city;
+        }
+        if (!empty($zip)) {
+            $localityParts[] = $zip;
+        }
+        $localityLine = implode(', ', $localityParts);
+
+        // Region / Country
+        $regionParts = [];
+        if (!empty($region)) {
+            $regionParts[] = $region;
+        }
+        if (!empty($country)) {
+            $regionParts[] = $country;
+        }
+        $regionLine = implode(', ', $regionParts);
+
+        if ($asHtml) {
+            $outputLines = [];
+            if (!empty($primaryStreet)) $outputLines[] = htmlspecialchars($primaryStreet);
+            if (!empty($localityLine)) $outputLines[] = htmlspecialchars($localityLine);
+            if (!empty($regionLine)) $outputLines[] = htmlspecialchars($regionLine);
+
+            return implode('<br>', $outputLines);
+        } else {
+            $all = array_filter([$primaryStreet, $localityLine, $regionLine], 'strlen');
+            return implode(', ', $all);
+        }
     }
 }

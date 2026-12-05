@@ -3,6 +3,22 @@
 @section('content')
 <link rel="stylesheet"
 href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/bootstrap-datepicker.min.css" />
+<link href="{{ asset('assets/dashboard/css/select2.min.css') }}" rel="stylesheet" />
+<style type="text/css">
+    .select2-container {
+        width: 100% !important;
+    }
+    .select2-container--default .select2-selection--single {
+        height: 38px !important;
+        border: 1px solid #e0e0e0 !important;
+        border-radius: 50px !important;
+        padding: 5px 12px !important;
+    }
+    .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 36px;
+        right: 8px;
+    }
+</style>
 <div class="padding edit-package add-schoo">
 <div class="box">
     <div class="box-header dker">
@@ -25,6 +41,20 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
         <div class="tab-content clear b-t">
             <div class="tab-pane active" id="tab_details">
                 <div class="box-body">
+                    @if(isset($usedCount) && $usedCount > 0)
+                        <div class="alert alert-warning" role="alert" style="margin-bottom: 20px; background-color: #fff8e1; border-color: #ffe082; color: #795548;">
+                            <i class="fa fa-exclamation-triangle"></i>
+                            <strong>Notice:</strong> Used in <strong>{{ $usedCount }}</strong> order(s). Only <strong>End Date</strong> can be updated.
+                        </div>
+                    @endif
+                    @if ($errors->has('conflict') || session('errorMessage') || $errors->any())
+                        <div class="alert alert-danger" id="conflict-alert" role="alert" style="margin-bottom: 20px;">
+                            <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+                                <span aria-hidden="true">&times;</span>
+                            </button>
+                            <i class="fa fa-exclamation-triangle m-r-xs"></i> {{ $errors->first('conflict') ?: session('errorMessage') ?: $errors->first() }}
+                        </div>
+                    @endif
                     {{ Form::open(['route' => ['bogo.update', $Bogo->id], 'method' => 'POST', 'id' => 'bogo-form', 'files' => true, 'onsubmit' =>"return dateCheck(event)"]) }}
                     <div class="form-group row">
                         <label class="col-sm-2 form-control-label">Applicable On<span class="valid_field">*</span></label>
@@ -137,6 +167,16 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
     </div>
 </div>
 @endsection
+
+@if(isset($usedCount) && $usedCount > 0)
+@push('after-scripts')
+<script>
+    $(document).ready(function () {
+        $('#product_type, #brand_id, #category_id, #subcategory_id, #product_id, #startdate').prop('disabled', true);
+    });
+</script>
+@endpush
+@endif
 @push('after-scripts')
 <script src="{{ asset('assets/dashboard/js/jquery.validate.min.js') }} "></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.12.0/moment-with-locales.min.js"
@@ -227,6 +267,14 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
         }
     }
 </script>
+<script src="{{ asset('assets/dashboard/js/select2.min.js') }}"></script>
+<script>
+    $(document).ready(function () {
+        $('#brand_id, #category_id, #subcategory_id, #product_id').select2({
+            width: '100%'
+        });
+    });
+</script>
 
 <script>
     // validation for Fields
@@ -280,6 +328,12 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
 <script>
     $(document).ready(function() {
         showHide();
+        var $alert = $('#conflict-alert');
+        if ($alert.length) {
+            $('html, body').animate({
+                scrollTop: $alert.offset().top - 100
+            }, 400);
+        }
     });
 
     function showHide() {
@@ -307,6 +361,14 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
             }
         }
     }
+</script>
+<script src="{{ asset('assets/dashboard/js/select2.min.js') }}"></script>
+<script>
+    $(document).ready(function () {
+        $('#brand_id, #category_id, #subcategory_id, #product_id').select2({
+            width: '100%'
+        });
+    });
 </script>
 
 <script>
@@ -336,6 +398,14 @@ href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-datepicker/1.9.0/css/boot
             }
         });
     }
+</script>
+<script src="{{ asset('assets/dashboard/js/select2.min.js') }}"></script>
+<script>
+    $(document).ready(function () {
+        $('#brand_id, #category_id, #subcategory_id, #product_id').select2({
+            width: '100%'
+        });
+    });
 </script> 
 
 @endpush

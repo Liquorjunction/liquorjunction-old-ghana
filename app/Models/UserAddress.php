@@ -9,6 +9,7 @@ class UserAddress extends Model
 {
     use HasFactory;
     protected $table = 'user_address';
+    protected $keyType = 'string';
 
     protected $fillable = [
         'user_id',
@@ -22,6 +23,8 @@ class UserAddress extends Model
         'state',
         'city',
         'zip_code',
+        'latitude',
+        'longitude',
         'billing_address',
         'status', 
         'created_at', 

@@ -23,6 +23,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\Auth;
 use RealRashid\SweetAlert\Facades\Alert;
 use Illuminate\Validation\Rule;
+use App\Models\Country;
 use App\Models\Region;
 use App\Models\Area;
 use App\Models\Categories;
@@ -35,6 +36,7 @@ use App\Models\LoyaltyPoints;
 use App\Models\Offers;
 use App\Models\Bogo;
 use Carbon\Carbon;
+use App\Services\AddressValidationService;
 
 
 class MyProfileController extends Controller
@@ -225,58 +227,11 @@ class MyProfileController extends Controller
         if($favourite_Product)
         {
             foreach ($favourite_Product as $favour) {
-                    $bogo = Bogo::where('status', 1)
-                        ->whereDate('start_date', '<=', $today)
-                        ->whereDate('end_date', '>=', $today)
-                        ->where(function ($query) use ($favour) {
-                            $query->where('product_id', $favour->id)
-                                ->orWhere(function ($q) use ($favour) {
-                                    $q->whereNotNull('subcategory_id')
-                                        ->where('subcategory_id', $favour->subcategory_id);
-                                })
-                                ->orWhere(function ($q) use ($favour) {
-                                    $q->whereNull('subcategory_id')
-                                        ->where('category_id', $favour->category_id);
-                                });
-
-                            if (!empty($favour->brand_id)) {
-                                $query->orWhere('brand_id', $favour->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    $favour->bogo_status = $bogo ? true : false; 
-
-
-                    // offer check
-                     $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($favour) {
-                    $query->where('product_id', $favour->id)
-                        ->orWhere(function ($q) use ($favour) {
-                            $q->whereNotNull('subcategory_id')
-                                ->where('subcategory_id', $favour->subcategory_id);
-                        })
-                        ->orWhere(function ($q) use ($favour) {
-                            $q->whereNull('subcategory_id')
-                                ->where('category_id', $favour->category_id);
-                        });
-
-                    if (!empty($favour->brand_id)) {
-                        $query->orWhere('brand_id', $favour->brand_id);
-                    }
-                })
-                ->first();
-
-                if ($offer) {
-                    $favour->offer_status = true;
-                    $favour->discount_amount = $offer->dis_amount;
-                    $favour->offer_type = $offer->offer_type;
-                } else {
-                    $favour->offer_status = false;
-                    $favour->discount_amount = 0;
-                    $favour->offer_type = null;
-                }
+                $deal = \Helper::resolveProductDeal($favour->id, $favour->category_id, $favour->subcategory_id, $favour->brand_id);
+                $favour->bogo_status = $deal['is_bogo'];
+                $favour->offer_status = $deal['is_offer'];
+                $favour->discount_amount = $deal['discount_amount'];
+                $favour->offer_type = $deal['offer_type'];
             }
         }
 
@@ -337,16 +292,14 @@ class MyProfileController extends Controller
 
     public function statusUpdate(Request $request)
     {
-        if ($request->id != "") {
-          
-            
-            $fav_product=FavoriteProduct::where('product_id', $request->id)->where('user_id', $request->user_id)->update(['status' => 2]);
-
-            // dd($fav_product);
+        $user_id = $request->user_id ?: (auth()->guard('user')->check() ? auth()->guard('user')->user()->id : null);
+        if ($request->id != "" && $user_id) {
+            $fav_product = FavoriteProduct::where('product_id', $request->id)->where('user_id', $user_id)->update(['status' => 2]);
         }
 
+        $favCount = $user_id ? DB::table('favorite_product')->where('user_id', $user_id)->where('status', 1)->count() : 0;
         Alert::success(\Helper::language('success'), __('backend.product_unfav_successfully'));
-        return response()->json(['success' => 'true']);
+        return response()->json(['success' => true, 'count' => $favCount]);
     }
 
     public function myaddress()
@@ -359,7 +312,7 @@ class MyProfileController extends Controller
             $query->where('status', 1);
         })->withWhereHas('area', function ($query){
             $query->where('status', 1);
-        })->where([['user_id', $user_id], ['status', 1]])->get();
+        })->where([['user_id', $user_id], ['status', 1]])->orderBy('is_selected_address_id', 'desc')->orderBy('id', 'desc')->get();
 
         $UserBillAddressData = UserBillAddress::withWhereHas('country', function ($query){
             $query->where('status', 1);
@@ -370,7 +323,15 @@ class MyProfileController extends Controller
         // })->where([['user_id', $user_id], ['status', 1]])->get();
         })->where([['user_id', $user_id], ['status', 1],['default',1]])->get();
 
-        return view('frontend.my-profile.myaddress', compact('UserAddressData','UserBillAddressData'));
+        $countryData = Country::where('status', 1)
+            ->orderBy('name', 'ASC')
+            ->get(['id', 'name', 'phonecode']);
+
+        return view('frontend.my-profile.myaddress', compact(
+            'UserAddressData',
+            'UserBillAddressData',
+            'countryData'
+        ));
     }
 
     public function editAddress($id)
@@ -435,173 +396,420 @@ class MyProfileController extends Controller
         $area = Area::where('status',1)->orderby('title','ASC')->get();
     }
 
+    /**
+     * Validate and authorize address payload against tampering, invalid geo data, and hacking
+     */
+    private function validateAndAuthorizeAddressData(Request $request, $isBilling = false)
+    {
+        return AddressValidationService::validateAddressData($request->all(), $isBilling);
+    }
+
     public function storeAddress(Request $request)
     {
         $user_id = $this->user_id;
         $checkout_page = @$request->checkout_page;
+        $isGuest = empty($user_id) || $request->input('mode') === 'guest';
+
+        $check = $this->validateAndAuthorizeAddressData($request, false);
+        if (!$check['valid']) {
+            return response()->json(['success' => false, 'message' => $check['message']], 422);
+        }
+        $d = $check['data'];
+
+        if ($isGuest) {
+            $area = \App\Models\Area::with(['region.country'])->find($d['area_id']);
+            $region = $area ? $area->region : \App\Models\Region::find($d['region_id']);
+            $country = $region ? $region->country : \App\Models\Country::find($d['country_id']);
+
+            $guestAddress = [
+                'id'                     => 'guest',
+                'user_id'                => null,
+                'name'                   => $d['name'],
+                'phonecode'              => $d['phonecode'],
+                'phone'                  => $d['phone'],
+                'zip_code'               => $d['zip_code'],
+                'city'                   => $d['city'],
+                'address'                => $d['address'],
+                'country_id'             => $d['country_id'],
+                'region_id'              => $d['region_id'],
+                'area_id'                => $d['area_id'],
+                'latitude'               => $d['latitude'],
+                'longitude'              => $d['longitude'],
+                'is_selected_address_id' => 1,
+                'status'                 => 1,
+                'delivery_options'       => $request->delivery_options ?? 1,
+                'delivery_instructions'  => $request->instruction ?? null,
+                'country_name'           => $country ? $country->name : '',
+                'region_title'           => $region ? $region->title : '',
+                'area_title'             => $area ? $area->title : '',
+                'delivery_fee'           => $area ? (float)$area->delivery_fee : 0,
+                'delivery_amount'        => $area ? (float)$area->delivery_amount : 0,
+                'rate'                   => $area ? (float)$area->rate : 0,
+            ];
+
+            session()->put('guest_shipping_address', $guestAddress);
+            \RealRashid\SweetAlert\Facades\Alert::success(\Helper::language('success'), __('backend.user_address_added_successfully'));
+            return response()->json(['success' => 'true', 'id' => 'guest', 'type' => 'shipping', 'action' => 'add', 'is_guest' => true]);
+        }
+
         $add_address = new UserAddress();
-
-        $add_address->name = $request->name;
-        // $add_address->last_name = $request->last_name;
         $add_address->user_id = $user_id;
-        $add_address->phonecode = $request->phonecode;
-        $add_address->phone = $request->phone;
-        // $add_address->state = $request->states;
-        $add_address->zip_code = $request->zip_code;
-        $add_address->city = $request->city;
-        $add_address->address = $request->address;
-        $add_address->country_id = $request->country_id;
-        $add_address->region_id = $request->region_id;
-        $add_address->area_id = $request->area_id;
-
-        if ($checkout_page == 0) {
+        $add_address->name = $d['name'];
+        $add_address->phonecode = $d['phonecode'];
+        $add_address->phone = $d['phone'];
+        $add_address->zip_code = $d['zip_code'];
+        $add_address->city = $d['city'];
+        $add_address->address = $d['address'];
+        $add_address->country_id = $d['country_id'];
+        $add_address->region_id = $d['region_id'];
+        $add_address->area_id = $d['area_id'];
+        $add_address->latitude = $d['latitude'];
+        $add_address->longitude = $d['longitude'];
+        $is_default_shipping = $request->input('is_default_shipping', $request->input('isDefaultShipping', ($checkout_page == 0 ? 1 : 0)));
+        if ($is_default_shipping == 1) {
+            UserAddress::where('user_id', $user_id)->update(['is_selected_address_id' => 0]);
             $add_address->is_selected_address_id = 1;
         } else {
-            $add_address->is_selected_address_id = 0;
+            $hasExisting = UserAddress::where('user_id', $user_id)->where('status', 1)->exists();
+            $add_address->is_selected_address_id = $hasExisting ? 0 : 1;
         }
         $add_address->status = 1;
         $add_address->billing_address = isset($request->billing_address) ? $request->billing_address : '0';
 
-        // Delivery Options
-        if($request->delivery_options)
-        {
-            $add_address->delivery_options=$request->delivery_options;
+        if ($request->delivery_options) {
+            $add_address->delivery_options = $request->delivery_options;
         }
-
-        if($request->instruction)
-        {
-            $add_address->delivery_instructions=$request->instruction;
+        if ($request->instruction) {
+            $add_address->delivery_instructions = $request->instruction;
         }
 
         $add_address->save();
         Alert::success(\Helper::language('success'), __('backend.user_address_added_successfully'));
-        return response()->json(['success' => 'true']);
+        return response()->json(['success' => 'true', 'id' => $add_address->id, 'type' => 'shipping', 'action' => 'add']);
     }
 
     public function storeBillAddress(Request $request)
     {
         $user_id = $this->user_id;
-        $default = $request->isDefault;
-        $add_address = new UserBillAddress();
-        
+        $isGuest = empty($user_id) || $request->input('mode') === 'guest';
+
+        $check = $this->validateAndAuthorizeAddressData($request, true);
+        if (!$check['valid']) {
+            return response()->json(['success' => false, 'message' => $check['message']], 422);
+        }
+        $d = $check['data'];
+
+        if ($isGuest) {
+            $area = \App\Models\Area::with(['region.country'])->find($d['area_id']);
+            $region = $area ? $area->region : \App\Models\Region::find($d['region_id']);
+            $country = $region ? $region->country : \App\Models\Country::find($d['country_id']);
+
+            $guestBillAddress = [
+                'id'           => 'guest_bill',
+                'user_id'      => null,
+                'name'         => $d['name'],
+                'phonecode'    => $d['phonecode'],
+                'phone'        => $d['phone'],
+                'zip_code'     => $d['zip_code'],
+                'city'         => $d['city'],
+                'address'      => $d['address'],
+                'country_id'   => $d['country_id'],
+                'region_id'    => $d['region_id'],
+                'area_id'      => $d['area_id'],
+                'latitude'     => $d['latitude'],
+                'longitude'    => $d['longitude'],
+                'default'      => 1,
+                'status'       => 1,
+                'country_name' => $country ? $country->name : '',
+                'region_title' => $region ? $region->title : '',
+                'area_title'   => $area ? $area->title : '',
+            ];
+
+            session()->put('guest_billing_address', $guestBillAddress);
+            \RealRashid\SweetAlert\Facades\Alert::success(\Helper::language('success'), __('backend.user_address_added_successfully'));
+            return response()->json(['success' => 'true', 'id' => 'guest_bill', 'type' => 'billing', 'action' => 'add', 'is_guest' => true]);
+        }
+
+        $default = $request->input('isDefault', 1);
+        if ($default === null || $default === '') {
+            $default = 1;
+        }
         $existing_default_address = UserBillAddress::where('user_id', $user_id)
-        ->where('default', 1)
-        ->first();
+            ->where('default', 1)
+            ->first();
 
         if ($default == 1) {
-            // If there's an existing default address, set it to non-default first
             if ($existing_default_address) {
                 $existing_default_address->default = 0;
                 $existing_default_address->save();
             }
         } else {
-            // If no address is being marked as default, check if we need to mark the new address as default
             if (!$existing_default_address) {
-                // If no default address exists, set the new address as default
                 $default = 1;
             }
         }
 
-        $add_address->name = $request->bill_name;
+        $add_address = new UserBillAddress();
         $add_address->user_id = $user_id;
-        $add_address->phonecode = $request->bill_phonecode;
-        $add_address->phone = $request->bill_phone;
-        $add_address->zip_code = $request->bill_zip_code;
-        $add_address->city = $request->bill_city;
-        $add_address->address = $request->bill_address;
-        $add_address->country_id = $request->bill_country_id;
-        $add_address->region_id = $request->bill_region_id;
-        $add_address->area_id = $request->bill_area_id;
-
+        $add_address->name = $d['name'];
+        $add_address->phonecode = $d['phonecode'];
+        $add_address->phone = $d['phone'];
+        $add_address->zip_code = $d['zip_code'];
+        $add_address->city = $d['city'];
+        $add_address->address = $d['address'];
+        $add_address->country_id = $d['country_id'];
+        $add_address->region_id = $d['region_id'];
+        $add_address->area_id = $d['area_id'];
+        $add_address->latitude = $d['latitude'];
+        $add_address->longitude = $d['longitude'];
         $add_address->default = $default;
-      
         $add_address->status = 1;
 
         $add_address->save();
         Alert::success(\Helper::language('success'), __('backend.user_address_added_successfully'));
-        return response()->json(['success' => 'true']);
+        return response()->json(['success' => 'true', 'id' => $add_address->id, 'type' => 'billing', 'action' => 'add']);
     }
-
 
     public function updateAddress(Request $request)
     {   
         $user_id = $this->user_id;
-        $edit_address = UserAddress::find($request->edit_address_id);
-        $edit_address->user_id = $user_id;
-        $edit_address->name = $request->name;
-        // $edit_address->last_name = $request->last_name;
-        $edit_address->phonecode = $request->phonecode;
-        $edit_address->phone = $request->phone;
-        // $edit_address->state = $request->states;
-        $edit_address->zip_code = $request->zip_code;
-         $edit_address->city = $request->city;
-        $edit_address->address = $request->address;
-        $edit_address->country_id = $request->country_id;
-        $edit_address->region_id = $request->region_id;
-        $edit_address->area_id = $request->area_id;
+        $isGuest = empty($user_id) || $request->input('mode') === 'guest' || $request->input('edit_address_id') === 'guest' || $request->input('edit_address_id') === '0' || $request->input('edit_address_id') === 0;
 
+        $check = $this->validateAndAuthorizeAddressData($request, false);
+        if (!$check['valid']) {
+            return response()->json(['success' => false, 'message' => $check['message']], 422);
+        }
+        $d = $check['data'];
+
+        if ($isGuest) {
+            $area = \App\Models\Area::with(['region.country'])->find($d['area_id']);
+            $region = $area ? $area->region : \App\Models\Region::find($d['region_id']);
+            $country = $region ? $region->country : \App\Models\Country::find($d['country_id']);
+
+            $guestAddress = [
+                'id'                     => 'guest',
+                'user_id'                => null,
+                'name'                   => $d['name'],
+                'phonecode'              => $d['phonecode'],
+                'phone'                  => $d['phone'],
+                'zip_code'               => $d['zip_code'],
+                'city'                   => $d['city'],
+                'address'                => $d['address'],
+                'country_id'             => $d['country_id'],
+                'region_id'              => $d['region_id'],
+                'area_id'                => $d['area_id'],
+                'latitude'               => $d['latitude'],
+                'longitude'              => $d['longitude'],
+                'is_selected_address_id' => 1,
+                'status'                 => 1,
+                'delivery_options'       => $request->delivery_options ?? 1,
+                'delivery_instructions'  => $request->instruction ?? null,
+                'country_name'           => $country ? $country->name : '',
+                'region_title'           => $region ? $region->title : '',
+                'area_title'             => $area ? $area->title : '',
+                'delivery_fee'           => $area ? (float)$area->delivery_fee : 0,
+                'delivery_amount'        => $area ? (float)$area->delivery_amount : 0,
+                'rate'                   => $area ? (float)$area->rate : 0,
+            ];
+
+            session()->put('guest_shipping_address', $guestAddress);
+            session()->put('guest_name', $d['name']);
+            session()->put('guest_phone', $d['phone']);
+            session()->put('guest_phone_code', $d['phonecode']);
+            \RealRashid\SweetAlert\Facades\Alert::success(\Helper::language('success'), __('backend.user_address_update_successfully'));
+            return response()->json(['success' => 'true', 'id' => 'guest', 'type' => 'shipping', 'action' => 'edit', 'is_guest' => true]);
+        }
+
+        // Strict ownership check (prevent IDOR tampering)
+        $edit_address = UserAddress::where('user_id', $user_id)->where('id', $request->edit_address_id)->first();
+        if (!$edit_address) {
+            return response()->json(['success' => false, 'message' => 'Address not found or unauthorized.'], 403);
+        }
+
+        $edit_address->name = $d['name'];
+        $edit_address->phonecode = $d['phonecode'];
+        $edit_address->phone = $d['phone'];
+        $edit_address->zip_code = $d['zip_code'];
+        $edit_address->city = $d['city'];
+        $edit_address->address = $d['address'];
+        $edit_address->country_id = $d['country_id'];
+        $edit_address->region_id = $d['region_id'];
+        $edit_address->area_id = $d['area_id'];
+        $edit_address->latitude = $d['latitude'];
+        $edit_address->longitude = $d['longitude'];
+        $is_default_shipping = $request->input('is_default_shipping', $request->input('isDefaultShipping'));
+        if ($is_default_shipping !== null && $is_default_shipping == 1) {
+            UserAddress::where('user_id', $user_id)->update(['is_selected_address_id' => 0]);
+            $edit_address->is_selected_address_id = 1;
+        }
         $edit_address->status = 1;
-         $edit_address->billing_address = isset($request->billing_address) ? $request->billing_address : '0';
+        $edit_address->billing_address = isset($request->billing_address) ? $request->billing_address : '0';
 
-         if($request->delivery_options)
-         {
-             $edit_address->delivery_options=$request->delivery_options;
-         }
- 
-         if($request->instruction)
-         {
-            $edit_address->delivery_instructions=$request->instruction;
-         }
-         else
-         {
-            $edit_address->delivery_instructions=null;
-         }
+        if ($request->delivery_options) {
+            $edit_address->delivery_options = $request->delivery_options;
+        }
+        $edit_address->delivery_instructions = $request->instruction ?: null;
 
         $edit_address->save();
 
         Alert::success(\Helper::language('success'), __('backend.user_address_update_successfully'));
-        return response()->json(['success' => 'true']);
+        return response()->json(['success' => 'true', 'id' => $edit_address->id, 'type' => 'shipping', 'action' => 'edit']);
     }
 
     public function updateBillAddress(Request $request)
     {   
         $user_id = $this->user_id;
-        $edit_address = UserBillAddress::find($request->edit_bill_address_id);
-        $default = $request->isDefault;
+        $isGuest = empty($user_id) || $request->input('mode') === 'guest' || $request->input('edit_bill_address_id') === 'guest_bill' || $request->input('edit_bill_address_id') === '0' || $request->input('edit_bill_address_id') === 0;
 
+        $check = $this->validateAndAuthorizeAddressData($request, true);
+        if (!$check['valid']) {
+            return response()->json(['success' => false, 'message' => $check['message']], 422);
+        }
+        $d = $check['data'];
+
+        if ($isGuest) {
+            $area = \App\Models\Area::with(['region.country'])->find($d['bill_area_id'] ?? $d['area_id']);
+            $region = $area ? $area->region : \App\Models\Region::find($d['bill_region_id'] ?? $d['region_id']);
+            $country = $region ? $region->country : \App\Models\Country::find($d['bill_country_id'] ?? $d['country_id']);
+
+            $guestBill = [
+                'id'              => 'guest_bill',
+                'user_id'         => null,
+                'bill_name'       => $d['bill_name'],
+                'bill_phonecode'  => $d['bill_phonecode'],
+                'bill_phone'      => $d['bill_phone'],
+                'bill_zip_code'   => $d['bill_zip_code'],
+                'bill_city'       => $d['bill_city'],
+                'bill_address'    => $d['bill_address'],
+                'bill_country_id' => $d['bill_country_id'],
+                'bill_region_id'  => $d['bill_region_id'],
+                'bill_area_id'    => $d['bill_area_id'],
+                'bill_latitude'   => $d['bill_latitude'],
+                'bill_longitude'  => $d['bill_longitude'],
+                'default'         => 1,
+                'status'          => 1,
+                'country_name'    => $country ? $country->name : '',
+                'region_title'    => $region ? $region->title : '',
+                'area_title'      => $area ? $area->title : '',
+            ];
+
+            session()->put('guest_billing_address', $guestBill);
+            \RealRashid\SweetAlert\Facades\Alert::success(\Helper::language('success'), __('backend.user_address_update_successfully'));
+            return response()->json(['success' => 'true', 'id' => 'guest_bill', 'type' => 'billing', 'action' => 'edit', 'is_guest' => true]);
+        }
+
+        // Strict ownership check (prevent IDOR tampering)
+        $edit_address = UserBillAddress::where('user_id', $user_id)->where('id', $request->edit_bill_address_id)->first();
+        if (!$edit_address) {
+            return response()->json(['success' => false, 'message' => 'Billing address not found or unauthorized.'], 403);
+        }
+
+        $default = $request->input('isDefault', 1);
+        if ($default === null || $default === '') {
+            $default = 1;
+        }
         $existing_default_address = UserBillAddress::where('user_id', $user_id)
-        ->where('default', 1)
-        ->where('id', '!=', $request->edit_bill_address_id)
-        ->first();
+            ->where('default', 1)
+            ->where('id', '!=', $request->edit_bill_address_id)
+            ->first();
 
-        // Case 1: If no other address exists with default = 1 and $request->bill_default == 0, then keep this one as default.
         if (!$existing_default_address && $default == 0) {
             $default = 1;  
         }
 
-        // Case 2: If an existing default address exists and $request->bill_default == 1, then set that one to non-default
         if ($default == 1 && $existing_default_address) {
             $existing_default_address->default = 0;
             $existing_default_address->save();
         }
 
-        $edit_address->user_id = $user_id;
-        $edit_address->name = $request->bill_name;
-        $edit_address->phonecode = $request->bill_phonecode;
-        $edit_address->phone = $request->bill_phone;
-        $edit_address->zip_code = $request->bill_zip_code;
-        $edit_address->city = $request->bill_city;
-        $edit_address->address = $request->bill_address;
-        $edit_address->country_id = $request->bill_country_id;
-        $edit_address->region_id = $request->bill_region_id;
-        $edit_address->area_id = $request->bill_area_id;
+        $edit_address->name = $d['name'];
+        $edit_address->phonecode = $d['phonecode'];
+        $edit_address->phone = $d['phone'];
+        $edit_address->zip_code = $d['zip_code'];
+        $edit_address->city = $d['city'];
+        $edit_address->address = $d['address'];
+        $edit_address->country_id = $d['country_id'];
+        $edit_address->region_id = $d['region_id'];
+        $edit_address->area_id = $d['area_id'];
+        $edit_address->latitude = $d['latitude'];
+        $edit_address->longitude = $d['longitude'];
         $edit_address->status = 1;
-        
         $edit_address->default = $default;
+
         $edit_address->save();
 
         Alert::success(\Helper::language('success'), __('backend.user_address_update_successfully'));
-        return response()->json(['success' => 'true']);
+        return response()->json(['success' => 'true', 'id' => $edit_address->id, 'type' => 'billing', 'action' => 'edit']);
+    }
+
+    public function getAddressDetails($type, $id)
+    {
+        $user_id = $this->user_id;
+        $isGuest = empty($user_id) || $id === 'guest' || $id === 'guest_bill' || $id === '0' || $id === 0 || request('mode') === 'guest';
+
+        if ($isGuest) {
+            $sessionKey = ($type == 'bill' || $type == 'billing' || $id === 'guest_bill') ? 'guest_billing_address' : 'guest_shipping_address';
+            $addrData = session()->get($sessionKey);
+            if (!$addrData && $sessionKey === 'guest_billing_address') {
+                $addrData = session()->get('guest_shipping_address');
+            }
+            if (!$addrData) {
+                return response()->json(['success' => false, 'message' => 'Address not found'], 404);
+            }
+            $address = (object)$addrData;
+            $regions = [];
+            if (!empty($address->country_id)) {
+                $regions = \App\Models\Region::where('country_id', $address->country_id)->where('status', 1)->orderby('title', 'ASC')->get(['id', 'title']);
+            }
+            $areas = [];
+            if (!empty($address->region_id)) {
+                $areas = \App\Models\Area::where('region_id', $address->region_id)->where('status', 1)->orderby('title', 'ASC')->get(['id', 'title']);
+            }
+
+            return response()->json([
+                'success'            => true,
+                'data'               => $address,
+                'address'            => $address,
+                'regions'            => $regions,
+                'areas'              => $areas,
+                'selected_region_id' => $address->region_id ?? '',
+                'selected_area_id'   => $address->area_id ?? '',
+                'is_guest'           => true
+            ]);
+        }
+
+        if ($type == 'bill' || $type == 'billing') {
+            $address = UserBillAddress::with(['country', 'region', 'area'])
+                ->where('user_id', $user_id)
+                ->where('id', $id)
+                ->first();
+        } else {
+            $address = UserAddress::with(['country', 'region', 'area'])
+                ->where('user_id', $user_id)
+                ->where('id', $id)
+                ->first();
+        }
+
+        if (!$address) {
+            return response()->json(['success' => false, 'message' => 'Address not found'], 404);
+        }
+
+        $regions = [];
+        if ($address->country_id) {
+            $regions = Region::where('country_id', $address->country_id)->where('status', 1)->orderby('title', 'ASC')->get(['id', 'title']);
+        }
+
+        $areas = [];
+        if ($address->region_id) {
+            $areas = Area::where('region_id', $address->region_id)->where('status', 1)->orderby('title', 'ASC')->get(['id', 'title']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $address,
+            'regions' => $regions,
+            'areas' => $areas,
+        ]);
     }
 
     public function addressRemove(Request $request)
@@ -699,30 +907,49 @@ class MyProfileController extends Controller
     {
         /* dd();Cart*/
         $user_id = auth()->guard('user')->id();
-        $cartdata = \DB::table('cart')->where('user_id', $user_id)->where('status', 1)->get();
+        $userdata = $user_id ? \DB::table('main_users')->where('id', $user_id)->first() : null;
 
-        $userdata = \DB::table('main_users')->where('id', $user_id)->first();
+        if (Auth::guard('user')->check()) {
+            Auth::guard('user')->logout();
+        }
 
-        if (!empty($cartdata) && count($cartdata) > 0) {
-            //$ismail = $this->attachment_remind_order($userdata->email, $userdata->name);
-            Auth::guard('user')->logout();
-            Session::flush();
-        } else {
-            Auth::guard('user')->logout();
-            Session::flush();
-        }
-        if($userdata->is_guest_user != 1){
-                    if($userdata->remember_token == null){
-            $remember_token = \Str::random(64);
-            MainUser::where('id', $user_id)->update(['remember_token' => $remember_token ]);
-        }else{
-            MainUser::where('id', $user_id)->update(['remember_token' => $userdata->remember_token ]);
-        }
+        // 🧹 Clear extra user/checkout/otp and guest sessions on logout
+        Session::forget([
+            'id',
+            'first_name',
+            'email',
+            'phone_code',
+            'otp_phone',
+            'forgot_email',
+            'guest_otp_user_id',
+            'buy_now_info',
+            'checkout_in_progress',
+            'checkout_page_load_time',
+            'checkout_value',
+            'pack_size',
+            'counter',
+            'current_lat',
+            'current_long',
+            'user_id',
+            'cart_info',
+        ]);
+
+        if (!empty($userdata) && $userdata->is_guest_user != 1) {
+            if ($userdata->remember_token == null) {
+                $remember_token = \Str::random(64);
+                MainUser::where('id', $user_id)->update(['remember_token' => $remember_token]);
+            } else {
+                MainUser::where('id', $user_id)->update(['remember_token' => $userdata->remember_token]);
+            }
         }
 
         /*\Cookie::queue(\Cookie::forget('admin_email'));
         \Cookie::queue(\Cookie::forget('admin_password'));*/
-        return response()->json(['success' => 'true']);
+        if (request()->ajax() || request()->wantsJson()) {
+            return response()->json(['success' => 'true']);
+        }
+
+        return redirect('/');
     }
 
     public function attachment_remind_order($email, $name)

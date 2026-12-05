@@ -133,6 +133,12 @@
                                 onclick="document.getElementById('active_tab').value='maintenance'">
                                  &nbsp; Website Maintenance</a>                             
                             </li>
+                            <li class="nav-item">
+                                <a class="nav-link block {{ (Session::get('active_tab') == 'googleRecaptchaTab') ? 'active' : '' }}"
+                                href data-toggle="tab" data-target="#tab-recaptcha"
+                                onclick="document.getElementById('active_tab').value='googleRecaptchaTab'">
+                                 &nbsp; {!!  __('backend.googleRecaptcha') !!}</a>                             
+                            </li>
                            {{-- <li class="nav-item">
                                 <a class="nav-link block {{  ( Session::get('active_tab') == 'googleTagsTab') ? 'active' : '' }}"
                                    href data-toggle="tab" data-target="#tab-9"
@@ -185,7 +191,7 @@
                     {{-- @include('dashboard.webmaster.settings.api') --}}
                     @include('dashboard.webmaster.settings.mail')
                     @include('dashboard.webmaster.settings.maintenance')
-                    {{-- @include('dashboard.webmaster.settings.captcha') --}}
+                    @include('dashboard.webmaster.settings.captcha')
                     {{-- @include('dashboard.webmaster.settings.tags') --}}
                     {{-- @include('dashboard.webmaster.settings.maps') --}}
                     {{-- @include('dashboard.webmaster.settings.analytics') --}}
@@ -193,8 +199,7 @@
                     @include('dashboard.webmaster.settings.webinfo')
                 </div>
                 {{Form::close()}}
-                {{-- @include('dashboard.webmaster.settings.languages') --}}
-            </div>
+                            </div>
         </div>
     </div>
 @endsection
@@ -516,6 +521,11 @@
         }
 
         function minMaxDyration(){
+            var guestDailyLimit = $("[name='guest_daily_order_limit']").val();
+            if(guestDailyLimit !== '' && guestDailyLimit !== null && (parseInt(guestDailyLimit) < 0 || isNaN(guestDailyLimit))){
+                alert("Guest Daily Order Limit must be 0 or greater.");
+                return false;
+            }
             var min = $("[name='min_duration']").val();
             var max = $("[name='max_duration']").val();
             if(min != '' && min != null && max != '' && max != null){

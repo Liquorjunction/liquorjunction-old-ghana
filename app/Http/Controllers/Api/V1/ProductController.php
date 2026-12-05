@@ -34,6 +34,7 @@ use Carbon\Carbon;
 use App\Models\Bogo;
 use App\Models\Offers;
 use App\Models\LoyaltyPoints;
+use App\Models\Cms;
 
 class ProductController extends Controller
 {
@@ -55,7 +56,7 @@ class ProductController extends Controller
                 'p.id as product_id',
                 'p.average_rating',
                 'p.product_name',
-                'p.product_name_fr',
+                
                 'pi.image',
                 'pv.final_price',
                 'pv.*',
@@ -100,83 +101,169 @@ class ProductController extends Controller
     }
 
 
-    public function special(Request $request)
-    {
+    public function special(Request $request){
 
         $result = [];
         $today = Carbon::now()->toDateString();
         $limit = 16;
 
-        // offer details
-        $offer = Offers::where('status', 1)
-                ->whereDate('expiry_date', '>=', $today)
-                ->first(); 
+        // 1. All active offers
+        $activeOffers = Offers::where('status', 1)
+            ->where(function($q) use ($today) {
+                $q->whereNull('start_date')
+                  ->orWhereDate('start_date', '<=', $today);
+            })
+            ->whereDate('expiry_date', '>=', $today)
+            ->orderByDesc('dis_amount')
+            ->orderByDesc('id')
+            ->get();
 
-        $offer_category_id = null;
-        $offer_subcategory_id = null;
-        $offer_product_id = null;
-        $offer_brand_id = null;
+        // 2. All active BOGOs
+        $activeBogos = Bogo::where('status', 1)
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today)
+            ->orderByDesc('id')
+            ->get();
 
-        if ($offer) {
-            if (!empty($offer->product_id)) {
-                $offer_product_id = $offer->product_id;
+        // Query products for active offers (excluding active BOGOs due to BOGO > Offer precedence)
+        $offerQuery = DB::table('product as p')
+            ->select(
+                'pv.*',
+                'pv.id as variant_id',
+                'pv.id as id',
+                'p.id as product_id',
+                'p.average_rating',
+                'p.product_name',
+                'pi.image',
+                'pv.final_price',
+                'p.category_id',
+                'p.subcategory_id',
+                'p.brand_id'
+            )
+            ->join('product_image as pi', function ($join) {
+                $join->on('p.id', '=', 'pi.product_id')->where('pi.status', 1);
+            })
+            ->join('categories as c', function ($join) {
+                $join->on('p.category_id', '=', 'c.id')->where('c.status', 1);
+            })
+            ->join('sub_categories as sc', function ($join) {
+                $join->on('p.subcategory_id', '=', 'sc.id')->where('sc.status', 1);
+            })
+            ->join('brand as b', function ($join) {
+                $join->on('p.brand_id', '=', 'b.id')->where('b.status', 1);
+            })
+            ->join(DB::raw('(SELECT *, COALESCE(NULLIF(variant_discounted_price, ""), variant_price) AS final_price FROM product_variants WHERE status = 1) as pv'), function ($join) {
+                $join->on('p.id', '=', 'pv.product_id');
+            })
+            ->where('p.status', 1)
+            ->groupBy('p.id');
 
-            } elseif (!empty($offer->brand_id)) {
-                $offer_brand_id = $offer->brand_id;
+        if ($activeOffers->isEmpty()) {
+            $offerQuery->whereRaw('1 = 0');
+        } else {
+            $offerQuery->where(function ($q) use ($activeOffers) {
+                foreach ($activeOffers as $offer) {
+                    $q->orWhere(function ($sub) use ($offer) {
+                        if ($offer->offer_type === 'flat') {
+                            $sub->where('pv.final_price', '>', floatval($offer->dis_amount));
+                        }
+                        if (!empty($offer->product_id)) {
+                            $sub->where('p.id', $offer->product_id);
+                        } elseif (!empty($offer->subcategory_id)) {
+                            if (!empty($offer->category_id)) {
+                                $sub->where('p.category_id', $offer->category_id);
+                            }
+                            $sub->where('p.subcategory_id', $offer->subcategory_id);
+                        } elseif (!empty($offer->category_id)) {
+                            $sub->where('p.category_id', $offer->category_id);
+                        } elseif (!empty($offer->brand_id)) {
+                            $sub->where('p.brand_id', $offer->brand_id);
+                        }
+                    });
+                }
+            });
 
-            } elseif (!empty($offer->category_id) && !empty($offer->subcategory_id)) {
-                $offer_subcategory_id = $offer->subcategory_id;
-
-            } elseif (!empty($offer->category_id)) {
-                $offer_category_id = $offer->category_id;
+            if ($activeBogos->isNotEmpty()) {
+                $offerQuery->whereNot(function ($q) use ($activeBogos) {
+                    foreach ($activeBogos as $bogo) {
+                        $q->orWhere(function ($sub) use ($bogo) {
+                            if (!empty($bogo->product_id)) {
+                                $sub->where('p.id', $bogo->product_id);
+                            } elseif (!empty($bogo->subcategory_id)) {
+                                if (!empty($bogo->category_id)) {
+                                    $sub->where('p.category_id', $bogo->category_id);
+                                }
+                                $sub->where('p.subcategory_id', $bogo->subcategory_id);
+                            } elseif (!empty($bogo->category_id)) {
+                                $sub->where('p.category_id', $bogo->category_id);
+                            } elseif (!empty($bogo->brand_id)) {
+                                $sub->where('p.brand_id', $bogo->brand_id);
+                            }
+                        });
+                    }
+                });
             }
         }
 
-        $offerProductDataFilter=$this->getFilteredProducts(
-                            $offer_product_id,
-                            $offer_brand_id,
-                            $offer_subcategory_id,
-                            $offer_category_id
-                        );
+        $offerProductDataFilter = $offerQuery->orderBy('p.id', 'desc')->get();
 
+        // Query products for active BOGOs
+        $bogoQuery = DB::table('product as p')
+            ->select(
+                'pv.*',
+                'pv.id as variant_id',
+                'pv.id as id',
+                'p.id as product_id',
+                'p.average_rating',
+                'p.product_name',
+                'pi.image',
+                'pv.final_price',
+                'p.category_id',
+                'p.subcategory_id',
+                'p.brand_id'
+            )
+            ->join('product_image as pi', function ($join) {
+                $join->on('p.id', '=', 'pi.product_id')->where('pi.status', 1);
+            })
+            ->join('categories as c', function ($join) {
+                $join->on('p.category_id', '=', 'c.id')->where('c.status', 1);
+            })
+            ->join('sub_categories as sc', function ($join) {
+                $join->on('p.subcategory_id', '=', 'sc.id')->where('sc.status', 1);
+            })
+            ->join('brand as b', function ($join) {
+                $join->on('p.brand_id', '=', 'b.id')->where('b.status', 1);
+            })
+            ->join(DB::raw('(SELECT *, COALESCE(NULLIF(variant_discounted_price, ""), variant_price) AS final_price FROM product_variants WHERE status = 1) as pv'), function ($join) {
+                $join->on('p.id', '=', 'pv.product_id');
+            })
+            ->where('p.status', 1)
+            ->groupBy('p.id');
 
-                        
-        // Bogo details
-        $bogo = Bogo::where('status', 1)
-                ->whereDate('start_date', '<=', $today)
-                ->whereDate('end_date', '>=', $today)
-                ->first();
-
-        $bogo_category_id = null;
-        $bogo_subcategory_id = null;
-        $bogo_product_id = null;
-        $bogo_brand_id = null;
-
-        if ($bogo) {
-            if (!empty($bogo->product_id)) {
-                $bogo_product_id = $bogo->product_id;
-
-            } elseif (!empty($bogo->brand_id)) {
-                $bogo_brand_id = $bogo->brand_id;
-
-            } elseif (!empty($bogo->category_id) && !empty($bogo->subcategory_id)) {
-                $bogo_subcategory_id = $bogo->subcategory_id;
-
-            } elseif (!empty($bogo->category_id)) {
-                $bogo_category_id = $bogo->category_id;
-            }
+        if ($activeBogos->isEmpty()) {
+            $bogoQuery->whereRaw('1 = 0');
+        } else {
+            $bogoQuery->where(function ($q) use ($activeBogos) {
+                foreach ($activeBogos as $bogo) {
+                    $q->orWhere(function ($sub) use ($bogo) {
+                        if (!empty($bogo->product_id)) {
+                            $sub->where('p.id', $bogo->product_id);
+                        } elseif (!empty($bogo->subcategory_id)) {
+                            if (!empty($bogo->category_id)) {
+                                $sub->where('p.category_id', $bogo->category_id);
+                            }
+                            $sub->where('p.subcategory_id', $bogo->subcategory_id);
+                        } elseif (!empty($bogo->category_id)) {
+                            $sub->where('p.category_id', $bogo->category_id);
+                        } elseif (!empty($bogo->brand_id)) {
+                            $sub->where('p.brand_id', $bogo->brand_id);
+                        }
+                    });
+                }
+            });
         }
 
-        $bogoProductDataFilter = $this->getFilteredProducts(
-                                    $bogo_product_id,
-                                    $bogo_brand_id,
-                                    $bogo_subcategory_id,
-                                    $bogo_category_id
-                                );
-
-
-        $has_offer_products = !empty($offer) && $offerProductDataFilter->count() > 0;
-        $has_bogo_products = !empty($bogo) && $bogoProductDataFilter->count() > 0;
+        $bogoProductDataFilter = $bogoQuery->orderBy('p.id', 'desc')->get();
 
         $offer_total_product_count = count($offerProductDataFilter);
         $offerProductData = $offerProductDataFilter->take($limit);
@@ -186,15 +273,13 @@ class ProductController extends Controller
         $bogoProductData = $bogoProductDataFilter->take($limit);
         $bogo_showing_product_count = min($limit, $bogo_total_product_count);
 
-        
+        $has_offer_products = $offer_total_product_count > 0;
+        $has_bogo_products = $bogo_total_product_count > 0;
+
         // Transform offer products
         $offerProductArr = [];
         foreach ($offerProductData as $product) {
-            if ($request->language == 1 && !empty($product->product_name_fr)) {
-                $title = $product->product_name_fr;
-            } else {
-                $title = $product->product_name ?? '';
-            }
+            $title = $product->product_name ?? '';
 
             $unit = Helper::getUnitById(@$product->variant_uof);
             $size = ($product->variant_size) ? $product->variant_size . ' ' . $unit : '';
@@ -212,6 +297,29 @@ class ProductController extends Controller
                         ['product_id', '=', $product->product_id],
                         ['status', '=', 1]
                     ])->exists() ? 1 : 0;
+                }
+            }
+
+            $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id, $product->final_price ?? $product->variant_price);
+
+            $orig_price = $product->variant_price ?? '';
+            $disc_price = (!empty($product->variant_discounted_price) && $product->variant_discounted_price != 0.00)
+                ? $product->variant_discounted_price
+                : null;
+            $deal_offer_status = (bool)($deal['is_offer'] ?? false);
+            $deal_discount_amount = $deal['discount_amount'] ?? 0;
+            $deal_offer_type = $deal['offer_type'] ?? '';
+
+            if ($deal_offer_status) {
+                if ($deal_offer_type == 'flat') {
+                    if ((float)$orig_price > (float)$deal_discount_amount) {
+                        $disc_price = number_format(max(0, (float)$orig_price - (float)$deal_discount_amount), 2, '.', '');
+                    } else {
+                        $deal_offer_status = false;
+                    }
+                } elseif ($deal_offer_type == 'percentage') {
+                    $calc_disc = max(0, (float)$orig_price * (float)$deal_discount_amount / 100);
+                    $disc_price = number_format(max(0, (float)$orig_price - $calc_disc), 2, '.', '');
                 }
             }
 
@@ -221,10 +329,8 @@ class ProductController extends Controller
                 'product_rating' => strval(@$product->average_rating),
                 'product_size' => strval($size),
                 'product_image' => $image_path,
-                'product_orignal_price' => $product->variant_price ?? '',
-                'product_discounted_price' => (!empty($product->variant_discounted_price) && $product->variant_discounted_price != 0.00)
-                    ? $product->variant_discounted_price
-                    : null,
+                'product_orignal_price' => $orig_price,
+                'product_discounted_price' => $disc_price,
                 'is_favourite' => $is_favourite,
                 'variant_id' => strval(@$product->id),
                 'product_available_qty' => $product->available_qty,
@@ -232,20 +338,16 @@ class ProductController extends Controller
                 'product_category_id' => @$product->category_id,
                 'product_subcategory_id' => $product->subcategory_id,
                 'product_brand_id' => $product->brand_id,
-                'offer_type' => $offer->offer_type ?? '',
-                'discount_amount' => $offer->dis_amount ?? '',
-                'offer_status' => true
+                'offer_type' => $deal['offer_type'] ?? '',
+                'discount_amount' => $deal['discount_amount'] ? strval($deal['discount_amount']) : '',
+                'offer_status' => $deal['is_offer']
             ];
         }
 
         // Transform BOGO products
         $bogoProductArr = [];
         foreach ($bogoProductData as $product) {
-            if ($request->language == 1 && !empty($product->product_name_fr)) {
-                $title = $product->product_name_fr;
-            } else {
-                $title = $product->product_name ?? '';
-            }
+            $title = $product->product_name ?? '';
 
             $unit = Helper::getUnitById(@$product->variant_uof);
             $size = ($product->variant_size) ? $product->variant_size . ' ' . $unit : '';
@@ -265,6 +367,8 @@ class ProductController extends Controller
                     ])->exists() ? 1 : 0;
                 }
             }
+
+            $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id, $product->final_price ?? $product->variant_price);
 
             $bogoProductArr[] = [
                 'product_id' => strval(@$product->product_id),
@@ -283,25 +387,48 @@ class ProductController extends Controller
                 'product_category_id' => @$product->category_id,
                 'product_subcategory_id' => $product->subcategory_id,
                 'product_brand_id' => $product->brand_id,
-                'bogo_status' => true
+                'bogo_status' => $deal['is_bogo']
             ];
+        }
+
+        // Combined Special Offers matching Web Home Page Special Offers slider
+        $combinedProducts = [];
+        $seenProductIds = [];
+        foreach (array_merge($offerProductArr, $bogoProductArr) as $item) {
+            $pid = $item['product_id'];
+            if (!in_array($pid, $seenProductIds)) {
+                $seenProductIds[] = $pid;
+                $combinedProducts[] = $item;
+            }
         }
 
         // Final response
         $response = [
+            'combined_offers' => [
+                'status' => count($combinedProducts) > 0,
+                'products' => array_slice($combinedProducts, 0, $limit),
+                'total_count' => count($combinedProducts),
+                'showing_count' => min($limit, count($combinedProducts)),
+            ],
+            'special_offers' => [
+                'status' => (!empty($offer) || !empty($bogo)) && count($combinedProducts) > 0,
+                'products' => array_slice($combinedProducts, 0, $limit),
+                'total_count' => count($combinedProducts),
+                'showing_count' => min($limit, count($combinedProducts)),
+            ],
             'offer' => [
-                    'status' => !empty($offer),
-                    'products' => $offerProductArr,
-                    'total_count' => $offer_total_product_count,
-                    'showing_count' => $offer_showing_product_count,
-                ],
-                'bogo' => [
-                    'status' => !empty($bogo),
-                    'products' => $bogoProductArr,
-                    'total_count' => $bogo_total_product_count,
-                    'showing_count' => $bogo_showing_product_count,
-                ]
-            ];
+                'status' => !empty($offer),
+                'products' => $offerProductArr,
+                'total_count' => $offer_total_product_count,
+                'showing_count' => $offer_showing_product_count,
+            ],
+            'bogo' => [
+                'status' => !empty($bogo),
+                'products' => $bogoProductArr,
+                'total_count' => $bogo_total_product_count,
+                'showing_count' => $bogo_showing_product_count,
+            ]
+        ];
 
         $mainResult = [
             'code' => '1',
@@ -325,20 +452,16 @@ class ProductController extends Controller
     //             'error'=>$validator->messages(),
     //             'data' => null
     //         ], 200);
-    //     }
         
     //     $brand_ids = array();
     //     $category_ids = array();
     //     $subcategory_ids = array();
     //     if($request->brand_ids){
     //         $brand_ids = explode(',',$request->brand_ids);
-    //     }        
     //     if($request->category_ids){
     //         $category_ids = explode(',',$request->category_ids);
-    //     }
     //     if($request->subcategory_ids){
     //         $subcategory_ids = explode(',',$request->subcategory_ids);
-    //     }
 
     //     $subcategory = array();
     //     $minprice = ($request->min_price)?$request->min_price:'';
@@ -347,7 +470,7 @@ class ProductController extends Controller
      
     //     $uniqid = $request->uniqid;
     //     $products =  DB::table('product as p')
-    //                 ->select('p.id as productId','p.average_rating','p.product_name','p.product_name_fr','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.offer','p.is_product_bestseller')
+    //                 ->select('p.id as productId','p.average_rating','p.product_name','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.is_product_bestseller')
     //                 ->join('product_image as pi', 'p.id', '=', 'pi.product_id')
     //                 ->where('pi.status', '=', 1)
     //                 ->join('categories as c', 'p.category_id', '=', 'c.id')                    
@@ -360,7 +483,6 @@ class ProductController extends Controller
     //                     DB::raw('(SELECT *,id as product_variant_id, COALESCE(NULLIF(variant_discounted_price, ""), variant_price) AS final_price FROM product_variants WHERE status = 1) as pv'),
     //                     function ($join) {
     //                         $join->on('p.id', '=', 'pv.product_id');
-    //                     }
     //                 )
     //                 ->leftjoin('most_viewed_product as mvp', 'mvp.product_id', '=', 'p.id')
     //                 ->where('p.status', '=', 1)
@@ -370,54 +492,36 @@ class ProductController extends Controller
                    
                     
     //                 if($list_type==1){
-    //                     $products = $products->where('p.offer',1);
-    //                 }elseif($list_type==2){
     //                     $products = $products->where('p.is_product_bestseller',1);
-    //                 }
                    
 
     //                 if($category_ids!=null && $subcategory_ids ==null){
     //                     $products->whereIn('sc.category_id', $category_ids);
-    //                 }else if($category_ids!=null && ($subcategory_ids && $subcategory_ids != null)){
     //                     //$products->whereIn('sc.id', $subcategory_ids)->orwhereIn('sc.category_id', $category_ids);
     //                     $products->where(function ($query) use ($subcategory_ids,$category_ids){
     //                         $query->whereIn('sc.id', $subcategory_ids)
     //                               ->orWhereIn('sc.category_id', $category_ids);
-    //                     });
-    //                 }else if($category_ids==null && ($subcategory_ids && $subcategory_ids != null)){
     //                     $products->whereIn('sc.id', $subcategory_ids);
-    //                 }
 
     //                 if($brand_ids && $brand_ids != null){
     //                     $products->whereIn('b.id', $brand_ids);
-    //                 }
 
     //                 if(($minprice && $minprice != null) && ($maxprice && $maxprice != null)){                
     //                    // $products->whereBetween('pv.final_price', [$minprice, $maxprice]);
     //                    $products->whereBetween('pv.final_price',array((string) $minprice, (string) $maxprice));
-    //                 }
 
     //                 $sort_by = $request->sort_by;
     //                 if($sort_by==1){
     //                     //$products = $products->orderBy('p.id', 'desc');
     //                     if($list_type==1 || $list_type==2 ){
     //                         $products = $products->orderBy('p.updated_at', 'desc');
-    //                     }else{
     //                         $products = $products->orderBy('p.id', 'desc');
-    //                     }
-    //                 }elseif($sort_by==2){
     //                     $products =  $products->orderBy('pv.final_price', 'desc');
-    //                 }elseif($sort_by==3){
     //                     $products = $products->orderBy('pv.final_price', 'asc');
-    //                 }elseif($sort_by==4){
     //                    $sorting_data =  ['mvp.count', 'desc'];
-    //                 }else{                        
     //                     if($list_type==1 || $list_type==2 ){
     //                         $products = $products->orderBy('p.updated_at', 'desc');
-    //                     }else{
     //                         $products = $products->orderBy('p.id', 'desc');
-    //                     }
-    //                 }
         
     //     $limit = 16;     
     //     $products  = $products->get(); 
@@ -427,33 +531,24 @@ class ProductController extends Controller
     //         if($page=='' || $page==1 ){
     //             $page = 1;
     //             $current_page_count = 0; 
-    //         }else{                
     //             $current_page_count = (($page - 1) * $limit); 
-    //         } 
     //        // dd($current_page_count);
     //         $productData = $products->skip($current_page_count)->take($limit);
                
-    //     // }else{
-    //     //       $productData  = $products;
-    //     // }       
-       
+    //    //     //       $productData  = $products;
+    //       
     //     $result = [];
     //     if($productData){
     //         $productDataArr = [];           
     //         foreach($productData as $data){
-    //             if ($request->language == 1) {
-    //                 $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-    //             } else {
+    //                 $title = $data->product_name;
     //                 $title = $data->product_name ?? '';
-    //             } 
     //             $product_image = $data->image;
     //             $product_unit = Helper::getUnitById(@$data->variant_uof);
     //             $product_size =  ($data->variant_size) ? $data->variant_size . ' ' . $product_unit : '' ;
     //             if(file_exists(public_path() . '/uploads/product/' . $product_image)){
     //                 $image_path =  asset('uploads/product/' . $product_image);
-    //             }else{
     //                 $image_path =  asset('assets/frontend/images/image-not-avilable.png');
-    //             }
     //             $is_favourite = 0;   
     //             if($request->uniqid != ''){
     //                 $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
@@ -462,9 +557,6 @@ class ProductController extends Controller
     //                     $favourite = FavoriteProduct::where('user_id', $userData->id)->where('product_id', $data->productId)->where('status', 1)->count();  
     //                     if($favourite ==1){
     //                         $is_favourite = 1;
-    //                     }
-    //                 }                    
-    //             }
 
     //             $original_price = ($data->variant_price) ? $data->variant_price :'';
     //             $discounted_price = ($data->variant_discounted_price!='' && $data->variant_discounted_price!=0.00)? $data->variant_discounted_price :NULL;
@@ -481,22 +573,18 @@ class ProductController extends Controller
     //                 'variant_id'=>strval(@$data->product_variant_id)
 
     //             ];
-    //         }        
 
     //         $result['code']     =    strval(1);
     //         $result['message']  =   'success';
     //         $result['result']  =   $productDataArr; 
     //         $result['total_product_count']  =  $total_product_count;
-    //     }else{
     //         $result['code']     =   strval(0);
     //         $result['message']  =   'no_data_found';
     //         $result['result']   =   [];
-    //     }
     
     //     $mainResult = $result;   
       
     //     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));     
-    // }
    
 
     // 11th Aug 2025 new
@@ -512,20 +600,16 @@ class ProductController extends Controller
     //             'error'=>$validator->messages(),
     //             'data' => null
     //         ], 200);
-    //     }
         
     //     $brand_ids = array();
     //     $category_ids = array();
     //     $subcategory_ids = array();
     //     if($request->brand_ids){
     //         $brand_ids = explode(',',$request->brand_ids);
-    //     }        
     //     if($request->category_ids){
     //         $category_ids = explode(',',$request->category_ids);
-    //     }
     //     if($request->subcategory_ids){
     //         $subcategory_ids = explode(',',$request->subcategory_ids);
-    //     }
 
     //     $subcategory = array();
     //     $minprice = ($request->min_price)?$request->min_price:'';
@@ -534,7 +618,7 @@ class ProductController extends Controller
      
     //     $uniqid = $request->uniqid;
     //     $products =  DB::table('product as p')
-    //                 ->select('p.id as productId','p.average_rating','p.product_name','p.product_name_fr','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.offer','p.is_product_bestseller','p.category_id','p.subcategory_id','p.brand_id')
+    //                 ->select('p.id as productId','p.average_rating','p.product_name','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.is_product_bestseller','p.category_id','p.subcategory_id','p.brand_id')
     //                 ->join('product_image as pi', 'p.id', '=', 'pi.product_id')
     //                 ->where('pi.status', '=', 1)
     //                 ->join('categories as c', 'p.category_id', '=', 'c.id')                    
@@ -547,7 +631,6 @@ class ProductController extends Controller
     //                     DB::raw('(SELECT *,id as product_variant_id, COALESCE(NULLIF(variant_discounted_price, ""), variant_price) AS final_price FROM product_variants WHERE status = 1) as pv'),
     //                     function ($join) {
     //                         $join->on('p.id', '=', 'pv.product_id');
-    //                     }
     //                 )
     //                 ->leftjoin('most_viewed_product as mvp', 'mvp.product_id', '=', 'p.id')
     //                 ->where('p.status', '=', 1)
@@ -557,10 +640,7 @@ class ProductController extends Controller
     //                 $today = Carbon::now()->toDateString();
                     
     //                 if ($list_type == 1) {
-    //                     $products = $products->where('p.offer', 1);
-    //                 } elseif ($list_type == 2) {
     //                     $products = $products->where('p.is_product_bestseller', 1);
-    //                 } elseif ($list_type == 4) {
     //                     // Only offer products
     //                     $offer = Offers::where('status', 1)
     //                         ->whereDate('expiry_date', '>=', $today)
@@ -578,75 +658,44 @@ class ProductController extends Controller
     //                                 $query->orWhere(function ($q) use ($offer) {
     //                                     if (!empty($offer->product_id)) {
     //                                         $q->where('p.id', $offer->product_id);
-    //                                     } elseif (!empty($offer->brand_id)) {
     //                                         $q->where('b.id', $offer->brand_id);
-    //                                     } elseif (!empty($offer->subcategory_id)) {
     //                                         $q->where('sc.id', $offer->subcategory_id);
-    //                                     } elseif (!empty($offer->category_id)) {
     //                                         $q->where('c.id', $offer->category_id);
-    //                                     }
-    //                                 });
-    //                             }
 
     //                             if ($bogo) {
     //                                 $query->orWhere(function ($q) use ($bogo) {
     //                                     if (!empty($bogo->product_id)) {
     //                                         $q->where('p.id', $bogo->product_id);
-    //                                     } elseif (!empty($bogo->brand_id)) {
     //                                         $q->where('b.id', $bogo->brand_id);
-    //                                     } elseif (!empty($bogo->subcategory_id)) {
     //                                         $q->where('sc.id', $bogo->subcategory_id);
-    //                                     } elseif (!empty($bogo->category_id)) {
     //                                         $q->where('c.id', $bogo->category_id);
-    //                                     }
-    //                                 });
-    //                             }
-    //                         });
-    //                     } else {
     //                         // No active offers or bogo
     //                         $products = $products->whereRaw('0 = 1');
-    //                     }
-    //                 } 
 
     //                 if($category_ids!=null && $subcategory_ids ==null){
     //                     $products->whereIn('sc.category_id', $category_ids);
-    //                 }else if($category_ids!=null && ($subcategory_ids && $subcategory_ids != null)){
     //                     $products->where(function ($query) use ($subcategory_ids,$category_ids){
     //                         $query->whereIn('sc.id', $subcategory_ids)
     //                               ->orWhereIn('sc.category_id', $category_ids);
-    //                     });
-    //                 }else if($category_ids==null && ($subcategory_ids && $subcategory_ids != null)){
     //                     $products->whereIn('sc.id', $subcategory_ids);
-    //                 }
 
     //                 if($brand_ids && $brand_ids != null){
     //                     $products->whereIn('b.id', $brand_ids);
-    //                 }
 
     //                 if(($minprice && $minprice != null) && ($maxprice && $maxprice != null)){                
     //                    $products->whereBetween('pv.final_price',array((string) $minprice, (string) $maxprice));
-    //                 }
 
     //                 $sort_by = $request->sort_by;
     //                 if($sort_by==1){
     //                     if($list_type==1 || $list_type==2 ){
     //                         $products = $products->orderBy('p.updated_at', 'desc');
-    //                     }else{
     //                         $products = $products->orderBy('p.id', 'desc');
-    //                     }
-    //                 }elseif($sort_by==2){
     //                     $products =  $products->orderBy('pv.final_price', 'desc');
-    //                 }elseif($sort_by==3){
     //                     $products = $products->orderBy('pv.final_price', 'asc');
-    //                 }elseif($sort_by==4){
     //                    $sorting_data =  ['mvp.count', 'desc'];
-    //                 }else{                        
     //                     if($list_type==1 || $list_type==2 || $list_type==4){
     //                         $products = $products->orderBy('p.updated_at', 'desc');
-    //                     }else{
     //                         $products = $products->orderBy('p.id', 'desc');
-    //                     }
-    //                 }
         
     //     $limit = 16;     
     //     $products  = $products->get(); 
@@ -655,28 +704,21 @@ class ProductController extends Controller
     //         if($page=='' || $page==1 ){
     //             $page = 1;
     //             $current_page_count = 0; 
-    //         }else{                
     //             $current_page_count = (($page - 1) * $limit); 
-    //         } 
     //         $productData = $products->skip($current_page_count)->take($limit);
                
     //     $result = [];
     //     if($productData){
     //         $productDataArr = [];           
     //         foreach($productData as $data){
-    //             if ($request->language == 1) {
-    //                 $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-    //             } else {
+    //                 $title = $data->product_name;
     //                 $title = $data->product_name ?? '';
-    //             } 
     //             $product_image = $data->image;
     //             $product_unit = Helper::getUnitById(@$data->variant_uof);
     //             $product_size =  ($data->variant_size) ? $data->variant_size . ' ' . $product_unit : '' ;
     //             if(file_exists(public_path() . '/uploads/product/' . $product_image)){
     //                 $image_path =  asset('uploads/product/' . $product_image);
-    //             }else{
     //                 $image_path =  asset('assets/frontend/images/image-not-avilable.png');
-    //             }
     //             $is_favourite = 0;   
     //             if($request->uniqid != ''){
     //                 $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
@@ -685,9 +727,6 @@ class ProductController extends Controller
     //                     $favourite = FavoriteProduct::where('user_id', $userData->id)->where('product_id', $data->productId)->where('status', 1)->count();  
     //                     if($favourite ==1){
     //                         $is_favourite = 1;
-    //                     }
-    //                 }                    
-    //             }
 
     //             $inCart=0;
     //              if($request->uniqid != ''){
@@ -697,9 +736,6 @@ class ProductController extends Controller
     //                     $cartItem = DB::table('cart')->where('user_id',$userData->id)->where('product_id', $data->productId)->where('status', 1)->first();
     //                     if($cartItem){
     //                         $inCart = 1;
-    //                     }
-    //                 }                    
-    //             }
 
     //             $original_price = ($data->variant_price) ? $data->variant_price :'';
     //             $discounted_price = ($data->variant_discounted_price!='' && $data->variant_discounted_price!=0.00)? $data->variant_discounted_price :NULL;
@@ -724,7 +760,6 @@ class ProductController extends Controller
     //                 $offer_product_category_id=$data->category_id;
     //                 $offer_product_subcategory_id=$data->subcategory_id;
     //                 $offer_product_brand_id=$data->brand_id;
-    //             }
 
     //             $bogo_status = false;
     //             $bogo_product_category_id=null;
@@ -741,7 +776,6 @@ class ProductController extends Controller
     //                 $bogo_product_category_id=$data->category_id;
     //                 $bogo_product_subcategory_id=$data->subcategory_id;
     //                 $bogo_product_brand_id=$data->brand_id;
-    //             }
 
     //             $productArr = [
     //                 'product_id'=>strval(@$data->productId),
@@ -764,9 +798,7 @@ class ProductController extends Controller
 
     //                  if ($offer_type == 'flat') {
     //                     $offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
-    //                  } elseif ($offer_type == 'percentage') {
     //                     $offer_label = $formatted_discount  . '% off';
-    //                  }
 
     //                  $productArr['offer_status'] = true;
     //                  $productArr['offer_type'] = $offer_type;
@@ -775,7 +807,6 @@ class ProductController extends Controller
     //                  $productArr['product_category_id'] =  $offer_product_category_id;
     //                  $productArr['product_subcategory_id'] =  $offer_product_subcategory_id;
     //                  $productArr['product_brand_id'] =  $offer_product_brand_id;
-    //             }
 
     //             if($bogo_status)
     //             {
@@ -786,25 +817,20 @@ class ProductController extends Controller
     //                   $productArr['product_category_id'] =  $bogo_product_category_id;
     //                   $productArr['product_subcategory_id'] =  $bogo_product_subcategory_id;
     //                   $productArr['product_brand_id'] =  $bogo_product_brand_id;
-    //             }
 
     //             $productDataArr[] = $productArr;
-    //         }        
 
     //         $result['code']     =    strval(1);
     //         $result['message']  =   'success';
     //         $result['result']  =   $productDataArr; 
     //         $result['total_product_count']  =  $total_product_count;
-    //     }else{
     //         $result['code']     =   strval(0);
     //         $result['message']  =   'no_data_found';
     //         $result['result']   =   [];
-    //     }
     
     //     $mainResult = $result;   
       
     //     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));     
-    // }
 
     // 28 aug 2025
     public function getProductList(Request $request)
@@ -846,7 +872,7 @@ class ProductController extends Controller
         
             $uniqid = $request->uniqid;
             $products =  DB::table('product as p')
-                        ->select('p.id as productId','p.average_rating','p.product_name','p.product_name_fr','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.offer','p.is_product_bestseller','p.category_id','p.subcategory_id','p.brand_id')
+                        ->select('p.id as productId','p.average_rating','p.product_name','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.is_product_bestseller','p.category_id','p.subcategory_id','p.brand_id')
                         ->join('product_image as pi', 'p.id', '=', 'pi.product_id')
                         ->where('pi.status', '=', 1)
                         ->join('categories as c', 'p.category_id', '=', 'c.id')                    
@@ -868,16 +894,13 @@ class ProductController extends Controller
                         $list_type = $request->listing_type;
                         $today = Carbon::now()->toDateString();
                         
-                        if ($list_type == 1) {
-                            $products = $products->where('p.offer', 1);
-                        } elseif ($list_type == 2) {
-                            $products = $products->where('p.is_product_bestseller', 1);
-                        } else if($list_type == 3)
-                        {
-                            $products = $products->where('p.brand_id', $brand_id);
-                        } elseif ($list_type == 4) {
-                            // Only offer products
+                        if ($list_type == 1 || $list_type == 4) {
+                            // Only offer & bogo products (Special Offers matching Web)
                             $offer = Offers::where('status', 1)
+                                ->where(function($q) use ($today) {
+                                    $q->whereNull('start_date')
+                                      ->orWhereDate('start_date', '<=', $today);
+                                })
                                 ->whereDate('expiry_date', '>=', $today)
                                 ->first();
 
@@ -921,6 +944,11 @@ class ProductController extends Controller
                                 // No active offers or bogo
                                 $products = $products->whereRaw('0 = 1');
                             }
+                        } elseif ($list_type == 2) {
+                            $products = $products->where('p.is_product_bestseller', 1);
+                        } else if($list_type == 3)
+                        {
+                            $products = $products->where('p.brand_id', $brand_id);
                         } 
 
                         if($category_ids!=null && $subcategory_ids ==null){
@@ -940,7 +968,6 @@ class ProductController extends Controller
 
                         // if(($minprice && $minprice != null) && ($maxprice && $maxprice != null)){                
                         // $products->whereBetween('pv.final_price',array((string) $minprice, (string) $maxprice));
-                        // }
 
                         if (is_numeric($minprice) && is_numeric($maxprice)) { 
                             $products->whereBetween('pv.final_price', [$minprice, $maxprice]);
@@ -983,11 +1010,7 @@ class ProductController extends Controller
             if($productData){
                 $productDataArr = [];           
                 foreach($productData as $data){
-                    if ($request->language == 1) {
-                        $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-                    } else {
-                        $title = $data->product_name ?? '';
-                    } 
+                    $title = $data->product_name ?? ''; 
                     $product_image = $data->image;
                     $product_unit = Helper::getUnitById(@$data->variant_uof);
                     $product_size =  ($data->variant_size) ? $data->variant_size . ' ' . $product_unit : '' ;
@@ -1021,96 +1044,34 @@ class ProductController extends Controller
                     }
 
                     $original_price = ($data->variant_price) ? $data->variant_price :'';
-                    $discounted_price = ($data->variant_discounted_price!='' && $data->variant_discounted_price!=0.00)? $data->variant_discounted_price :NULL;
+                    $discounted_price = (!empty($data->variant_discounted_price) && $data->variant_discounted_price != 0.00) ? $data->variant_discounted_price : NULL;
 
-                    // Common Offers
-                    $bogo = Bogo::where('status', 1)
-                        ->whereDate('start_date', '<=', $today)
-                        ->whereDate('end_date', '>=', $today)
-                        ->where(function ($query) use ($data) {
-                            $query->where('product_id', $data->productId)
-                                ->orWhere(function ($q) use ($data) {
-                                    $q->whereNotNull('subcategory_id')
-                                        ->where('subcategory_id', $data->subcategory_id);
-                                })
-                                ->orWhere(function ($q) use ($data) {
-                                    $q->whereNull('subcategory_id')
-                                        ->where('category_id', $data->category_id);
-                                });
+                    // Deal resolution (BOGO > Offer, with Product > Subcategory > Category > Brand)
+                    $deal = Helper::resolveProductDeal($data->productId, $data->category_id, $data->subcategory_id, $data->brand_id, $original_price);
 
-                            if (!empty($data->brand_id)) {
-                                $query->orWhere('brand_id', $data->brand_id);
-                            }
-                        })
-                        ->first();
+                    $final_bogo_status = $deal['is_bogo'];
+                    $final_bogo_label = $deal['is_bogo'] ? 'BOGO' : '';
 
-                    $final_bogo_status = false;
-                    $final_bogo_label = '';
-                    
-                    if ($list_type == 4 && $bogo && (
-                        ($bogo->product_id && $bogo->product_id == $data->productId) ||
-                        ($bogo->brand_id && $bogo->brand_id == $data->brand_id) ||
-                        ($bogo->subcategory_id && $bogo->subcategory_id == $data->subcategory_id) ||
-                        ($bogo->category_id && $bogo->category_id == $data->category_id)
-                    )) {
-                        $final_bogo_status = true;
-                        $final_bogo_label = 'BOGO';
-                    } elseif ($list_type != 4 && $bogo) {
-                        $final_bogo_status = true;
-                        $final_bogo_label = 'BOGO';
-                    }
-
-                    // -----Offer-----
-                    $offer = Offers::where('status', 1)
-                    ->whereDate('expiry_date', '>=', $today)
-                    ->where(function ($query) use ($data) {
-                        $query->where('product_id', $data->productId)
-                            ->orWhere(function ($q) use ($data) {
-                                $q->whereNotNull('subcategory_id')
-                                    ->where('subcategory_id', $data->subcategory_id);
-                            })
-                            ->orWhere(function ($q) use ($data) {
-                                $q->whereNull('subcategory_id')
-                                    ->where('category_id', $data->category_id);
-                            });
-
-                        if (!empty($data->brand_id)) {
-                            $query->orWhere('brand_id', $data->brand_id);
-                        }
-                    })
-                    ->first();
-
-                    $final_offer_status = false;
+                    $final_offer_status = $deal['is_offer'];
                     $final_offer_label = '';
-                    $final_offer_type = null;
-                    $final_discount_amount = 0;
+                    $final_offer_type = $deal['offer_type'];
+                    $final_discount_amount = $deal['discount_amount'];
                     $final_offer_category_id = $data->category_id;
                     $final_offer_subcategory_id = $data->subcategory_id;
                     $final_offer_brand_id = $data->brand_id;
-
-                    if ($list_type == 4 && $offer && (
-                        ($offer->product_id && $offer->product_id == $data->productId) ||
-                        ($offer->brand_id && $offer->brand_id == $data->brand_id) ||
-                        ($offer->subcategory_id && $offer->subcategory_id == $data->subcategory_id) ||
-                        ($offer->category_id && $offer->category_id == $data->category_id)
-                    )) {
-                        $final_offer_status = true;
-                        $final_offer_type = $offer->offer_type ?? null;
-                        $final_discount_amount = $offer->dis_amount ?? 0;
-                    } elseif ($list_type != 4 && $offer) {
-                        $final_offer_status = true;
-                        $final_offer_type = $offer->offer_type ?? null;
-                        $final_discount_amount = $offer->dis_amount ?? 0;
-                    }
 
                     if ($final_offer_status) {
                         $formatted_discount = rtrim(rtrim(number_format($final_discount_amount, 2, '.', ''), '0'), '.');
 
                         if ($final_offer_type == 'flat') {
                             $final_offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
+                            if ((float)$original_price > (float)$final_discount_amount) {
+                                $discounted_price = number_format(max(0, (float)$original_price - (float)$final_discount_amount), 2, '.', '');
+                            }
                         } elseif ($final_offer_type == 'percentage') {
                             $final_offer_label = $formatted_discount . '% off';
                             $final_discount_amount = max(0, $original_price * $formatted_discount / 100);
+                            $discounted_price = number_format(max(0, (float)$original_price - (float)$final_discount_amount), 2, '.', '');
                         }
                     }
 
@@ -1156,8 +1117,7 @@ class ProductController extends Controller
     }
 
     //new
-    public function getRealtedProduct(Request $request)
-    {
+    public function getRealtedProduct(Request $request){
         $validator = \Validator::make($request->all(), [
             'product_id' => 'required',
             'subcategory_id' => 'required',
@@ -1187,58 +1147,12 @@ class ProductController extends Controller
         if($products)
         {
             foreach ($products as $related) {
-                    $bogo = Bogo::where('status', 1)
-                        ->whereDate('start_date', '<=', $today)
-                        ->whereDate('end_date', '>=', $today)
-                        ->where(function ($query) use ($related) {
-                            $query->where('product_id', $related->id)
-                                ->orWhere(function ($q) use ($related) {
-                                    $q->whereNotNull('subcategory_id')
-                                        ->where('subcategory_id', $related->subcategory_id);
-                                })
-                                ->orWhere(function ($q) use ($related) {
-                                    $q->whereNull('subcategory_id')
-                                        ->where('category_id', $related->category_id);
-                                });
-
-                            if (!empty($related->brand_id)) {
-                                $query->orWhere('brand_id', $related->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    $related->bogo_status = $bogo ? true : false; 
-
-
-                    // offer check
-                    $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($related) {
-                    $query->where('product_id', $related->id)
-                        ->orWhere(function ($q) use ($related) {
-                            $q->whereNotNull('subcategory_id')
-                                ->where('subcategory_id', $related->subcategory_id);
-                        })
-                        ->orWhere(function ($q) use ($related) {
-                            $q->whereNull('subcategory_id')
-                                ->where('category_id', $related->category_id);
-                        });
-
-                    if (!empty($related->brand_id)) {
-                        $query->orWhere('brand_id', $related->brand_id);
-                    }
-                })
-                ->first();
-
-                if ($offer) {
-                    $related->offer_status = true;
-                    $related->discount_amount = $offer->dis_amount;
-                    $related->offer_type = $offer->offer_type;
-                } else {
-                    $related->offer_status = false;
-                    $related->discount_amount = 0;
-                    $related->offer_type = null;
-                }
+                $varPrice = $related->get_product_variants->first()->variant_price ?? null;
+                $deal = Helper::resolveProductDeal($related->id, $related->category_id, $related->subcategory_id, $related->brand_id, $varPrice);
+                $related->bogo_status = $deal['is_bogo'];
+                $related->offer_status = $deal['is_offer'];
+                $related->discount_amount = $deal['discount_amount'];
+                $related->offer_type = $deal['offer_type'];
             }
         }
        
@@ -1248,11 +1162,7 @@ class ProductController extends Controller
             $productDataArr = [];
             $is_favourite = 0;
             foreach($products as $data){
-                if ($request->language == 1) {
-                    $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-                } else {
-                    $title = $data->product_name ?? '';
-                } 
+                    $title = $data->product_name ?? ''; 
                 $product_image = $data->get_product_images->first();
                 $product_variant = $data->get_product_variants->first();
                 $product_unit = Helper::getUnitById($product_variant->variant_uof);
@@ -1266,8 +1176,6 @@ class ProductController extends Controller
                 //     $favourite = FavoriteProduct::where('user_id', $user_id)->where('product_id', $data->id)->where('status', 1)->count();                  
                 //     if($favourite ==1){
                 //         $is_favourite = 1;
-                //     }
-                // }
                 $is_favourite = 0;   
                 if(!empty($uniqid)){
                     $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
@@ -1297,7 +1205,7 @@ class ProductController extends Controller
 
                 $original_price = ($product_variant->variant_price) ? $product_variant->variant_price :'';
 
-                $discounted_price = ($product_variant->variant_discounted_price=='' && $product_variant->variant_discounted_price==0)? $product_variant->variant_discounted_price :NULL;
+                $discounted_price = (!empty($product_variant->variant_discounted_price) && $product_variant->variant_discounted_price != 0.00) ? $product_variant->variant_discounted_price : NULL;
 
                 // offer and Bogo status 
                     $offer_status = $data->offer_status ? true: false;
@@ -1313,9 +1221,13 @@ class ProductController extends Controller
 
                         if ($offer_type == 'flat') {
                             $offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
+                            if ((float)$original_price > (float)$discount_amount) {
+                                $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
+                            }
                         } elseif ($offer_type == 'percentage') {
                             $offer_label = $formatted_discount  . '% off';
                             $discount_amount= max(0, $original_price * $formatted_discount / 100);
+                            $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
                         }
                     }
 
@@ -1356,8 +1268,7 @@ class ProductController extends Controller
         return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));     
     }  
     //new
-    public function getCommonProducts(Request $request)
-    {   
+    public function getCommonProducts(Request $request){   
         $validator = \Validator::make($request->all(), [
             'type' => 'required',
         ]);
@@ -1427,16 +1338,12 @@ class ProductController extends Controller
         //                         ->orWhere(function ($q) use ($common) {
         //                             $q->whereNotNull('subcategory_id')
         //                                 ->where('subcategory_id', $common->subcategory_id);
-        //                         })
         //                         ->orWhere(function ($q) use ($common) {
         //                             $q->whereNull('subcategory_id')
         //                                 ->where('category_id', $common->category_id);
-        //                         });
 
         //                     if (!empty($common->brand_id)) {
         //                         $query->orWhere('brand_id', $common->brand_id);
-        //                     }
-        //                 })
         //                 ->first();
 
         //             $common->bogo_status = $bogo ? true : false; 
@@ -1450,40 +1357,28 @@ class ProductController extends Controller
         //                 ->orWhere(function ($q) use ($common) {
         //                     $q->whereNotNull('subcategory_id')
         //                         ->where('subcategory_id', $common->subcategory_id);
-        //                 })
         //                 ->orWhere(function ($q) use ($common) {
         //                     $q->whereNull('subcategory_id')
         //                         ->where('category_id', $common->category_id);
-        //                 });
 
         //             if (!empty($common->brand_id)) {
         //                 $query->orWhere('brand_id', $common->brand_id);
-        //             }
-        //         })
         //         ->first();
 
         //         if ($offer) {
         //             $common->offer_status = true;
         //             $common->discount_amount = $offer->dis_amount;
         //             $common->offer_type = $offer->offer_type;
-        //         } else {
         //             $common->offer_status = false;
         //             $common->discount_amount = 0;
         //             $common->offer_type = null;
-        //         }
-        //     }
-        // }
  
         $result = [];
         if($products){
             $productDataArr = [];
             $is_favourite = 0;
             foreach($products as $data){
-                if ($request->language == 1) {
-                    $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-                } else {
-                    $title = $data->product_name ?? '';
-                } 
+                    $title = $data->product_name ?? ''; 
                 $product_image = $data->get_product_images->first();
                 $product_variant = $data->get_product_variants->first();
                 $product_unit = Helper::getUnitById($product_variant->variant_uof);
@@ -1497,8 +1392,6 @@ class ProductController extends Controller
                 //     $favourite = FavoriteProduct::where('user_id', $user_id)->where('product_id', $data->id)->where('status', 1)->count();                  
                 //     if($favourite ==1){
                 //         $is_favourite = 1;
-                //     }
-                // }
 
                 $is_favourite = 0;   
                 if(!empty($uniqid)){                   
@@ -1529,57 +1422,17 @@ class ProductController extends Controller
 
                 $original_price = ($product_variant->variant_price) ? $product_variant->variant_price :'';
 
-                $discounted_price = ($product_variant->variant_discounted_price=='' && $product_variant->variant_discounted_price==0)? $product_variant->variant_discounted_price :NULL;
+                $discounted_price = (!empty($product_variant->variant_discounted_price) && $product_variant->variant_discounted_price != 0.00) ? $product_variant->variant_discounted_price : NULL;
 
 
-                   // === BOGO Check ===
-                $today = Carbon::now()->toDateString();
-                $bogo = Bogo::where('status', 1)
-                    ->whereDate('start_date', '<=', $today)
-                    ->whereDate('end_date', '>=', $today)
-                    ->where(function ($query) use ($data) {
-                        $query->where('product_id', $data->id)
-                            ->orWhere(function ($q) use ($data) {
-                                $q->whereNotNull('subcategory_id')
-                                    ->where('subcategory_id', $data->subcategory_id);
-                            })
-                            ->orWhere(function ($q) use ($data) {
-                                $q->whereNull('subcategory_id')
-                                    ->where('category_id', $data->category_id);
-                            });
-
-                        if (!empty($data->brand_id)) {
-                            $query->orWhere('brand_id', $data->brand_id);
-                        }
-                    })
-                    ->first();
-                $bogo_status = $bogo ? true : false;
+                // === Resolve Deal (BOGO > Offer, with Product > Subcategory > Category > Brand) ===
+                $deal = Helper::resolveProductDeal($data->id, $data->category_id, $data->subcategory_id, $data->brand_id, $original_price);
+                $bogo_status = $deal['is_bogo'];
                 $bogo_label = $bogo_status ? 'BOGO' : '';
 
-                // === Offer Check ===
-                $offer = Offers::where('status', 1)
-                    ->whereDate('expiry_date', '>=', $today)
-                    ->where(function ($query) use ($data) {
-                        $query->where('product_id', $data->id)
-                            ->orWhere(function ($q) use ($data) {
-                                $q->whereNotNull('subcategory_id')
-                                    ->where('subcategory_id', $data->subcategory_id);
-                            })
-                            ->orWhere(function ($q) use ($data) {
-                                $q->whereNull('subcategory_id')
-                                    ->where('category_id', $data->category_id);
-                            });
-
-                        if (!empty($data->brand_id)) {
-                            $query->orWhere('brand_id', $data->brand_id);
-                        }
-                    })
-                    ->first();
-
-                // offer and Bogo status 
-                $offer_status = $offer ? true : false;
-                $discount_amount = $offer ? $offer->dis_amount : 0;
-                $offer_type = $offer ? $offer->offer_type : null;
+                $offer_status = $deal['is_offer'];
+                $discount_amount = $deal['discount_amount'];
+                $offer_type = $deal['offer_type'];
                 $offer_label = '';
 
                 if($offer_status)
@@ -1588,9 +1441,13 @@ class ProductController extends Controller
 
                     if ($offer_type == 'flat') {
                         $offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
+                        if ((float)$original_price > (float)$discount_amount) {
+                            $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
+                        }
                     } elseif ($offer_type == 'percentage') {
                         $offer_label = $formatted_discount  . '% off';
-                        $discount_amount= max(0, $original_price * $formatted_discount / 100);
+                        $discount_amount = max(0, $original_price * $formatted_discount / 100);
+                        $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
                     }
                 }
 
@@ -1627,8 +1484,7 @@ class ProductController extends Controller
         return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));     
     }  
     //new
-    public function getRecentlyProducts(Request $request)
-    {   
+    public function getRecentlyProducts(Request $request){   
         $validator = \Validator::make($request->all(), [
             'product_id' => 'required',
             'subcategory_id' => 'required',
@@ -1658,58 +1514,12 @@ class ProductController extends Controller
         if($products)
         {
             foreach ($products as $recent) {
-                    $bogo = Bogo::where('status', 1)
-                        ->whereDate('start_date', '<=', $today)
-                        ->whereDate('end_date', '>=', $today)
-                        ->where(function ($query) use ($recent) {
-                            $query->where('product_id', $recent->id)
-                                ->orWhere(function ($q) use ($recent) {
-                                    $q->whereNotNull('subcategory_id')
-                                        ->where('subcategory_id', $recent->subcategory_id);
-                                })
-                                ->orWhere(function ($q) use ($recent) {
-                                    $q->whereNull('subcategory_id')
-                                        ->where('category_id', $recent->category_id);
-                                });
-
-                            if (!empty($recent->brand_id)) {
-                                $query->orWhere('brand_id', $recent->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    $recent->bogo_status = $bogo ? true : false; 
-
-
-                    // offer check
-                    $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($recent) {
-                    $query->where('product_id', $recent->id)
-                        ->orWhere(function ($q) use ($recent) {
-                            $q->whereNotNull('subcategory_id')
-                                ->where('subcategory_id', $recent->subcategory_id);
-                        })
-                        ->orWhere(function ($q) use ($recent) {
-                            $q->whereNull('subcategory_id')
-                                ->where('category_id', $recent->category_id);
-                        });
-
-                    if (!empty($recent->brand_id)) {
-                        $query->orWhere('brand_id', $recent->brand_id);
-                    }
-                })
-                ->first();
-
-                if ($offer) {
-                    $recent->offer_status = true;
-                    $recent->discount_amount = $offer->dis_amount;
-                    $recent->offer_type = $offer->offer_type;
-                } else {
-                    $recent->offer_status = false;
-                    $recent->discount_amount = 0;
-                    $recent->offer_type = null;
-                }
+                $varPrice = $recent->get_product_variants->first()->variant_price ?? null;
+                $deal = Helper::resolveProductDeal($recent->id, $recent->category_id, $recent->subcategory_id, $recent->brand_id, $varPrice);
+                $recent->bogo_status = $deal['is_bogo'];
+                $recent->offer_status = $deal['is_offer'];
+                $recent->discount_amount = $deal['discount_amount'];
+                $recent->offer_type = $deal['offer_type'];
             }
         }
 
@@ -1719,11 +1529,7 @@ class ProductController extends Controller
             $productDataArr = [];
             $is_favourite = 0;
             foreach($products as $data){
-                if ($request->language == 1) {
-                    $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-                } else {
-                    $title = $data->product_name ?? '';
-                } 
+                    $title = $data->product_name ?? ''; 
                 $product_image = $data->get_product_images->first();
                 $product_variant = $data->get_product_variants->first();
                 $product_unit = Helper::getUnitById($product_variant->variant_uof);
@@ -1737,8 +1543,6 @@ class ProductController extends Controller
                 //     $favourite = FavoriteProduct::where('user_id', $user_id)->where('product_id', $data->id)->where('status', 1)->count();                  
                 //     if($favourite ==1){
                 //         $is_favourite = 1;
-                //     }
-                // }
                 $is_favourite = 0;   
                 if(!empty($uniqid)){
                     $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
@@ -1768,7 +1572,7 @@ class ProductController extends Controller
 
                 $original_price = ($product_variant->variant_price) ? $product_variant->variant_price :'';
 
-                $discounted_price = ($product_variant->variant_discounted_price=='' && $product_variant->variant_discounted_price==0)? $product_variant->variant_discounted_price :NULL;
+                $discounted_price = (!empty($product_variant->variant_discounted_price) && $product_variant->variant_discounted_price != 0.00) ? $product_variant->variant_discounted_price : NULL;
 
                 // offer and Bogo status 
                 $offer_status = $data->offer_status ? true: false;
@@ -1784,8 +1588,13 @@ class ProductController extends Controller
 
                     if ($offer_type == 'flat') {
                         $offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
+                        if ((float)$original_price > (float)$discount_amount) {
+                            $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
+                        }
                     } elseif ($offer_type == 'percentage') {
                         $offer_label = $formatted_discount  . '% off';
+                        $discount_amount = max(0, $original_price * $formatted_discount / 100);
+                        $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
                     }
                 }
 
@@ -1825,8 +1634,7 @@ class ProductController extends Controller
         return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));     
     }  
     //new
-    public function productDetail(Request $request)
-    {
+    public function productDetail(Request $request){
         $result = [];
         $validator = \Validator::make($request->all(), [
             'product_id' => 'required',
@@ -1854,19 +1662,11 @@ class ProductController extends Controller
                 return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
             }
 
-            if ($request->language == 1) {
-                $title = ($product_info->product_name_fr) ? $product_info->product_name_fr : $product_info->product_name;
-                $short_desp = ($product_info->short_description_fr) ? $product_info->short_description_fr : $product_info->short_description;
-                $long_descp = ($product_info->page_content_fr) ? $product_info->page_content_fr : $product_info->description;
-                $category_title = ($product_info->get_category->title_fr) ? $product_info->get_category->title_fr :$product_info->get_category->title;
-                $brand_title = ($product_info->get_brand_details->title_fr) ? $product_info->get_brand_details->title_fr :$product_info->get_brand_details->title;
-            } else {
-                $title = $product_info->product_name ?? '';
-                $short_desp = $product_info->short_description??'';
-                $long_descp = $product_info->description??'';
-                $category_title = $product_info->get_category->title??'';
-                $brand_title = $product_info->get_brand_details->title??'';
-            } 
+            $title = $product_info->product_name ?? '';
+            $short_desp = $product_info->short_description ?? '';
+            $long_descp = $product_info->description ?? '';
+            $category_title = $product_info->get_category->title ?? '';
+            $brand_title = $product_info->get_brand_details->title ?? ''; 
             $product_images = array();
             foreach($product_info->get_product_images as $result_image){
                 if(file_exists(public_path() . '/uploads/product/' . $result_image->image)){
@@ -1899,58 +1699,35 @@ class ProductController extends Controller
 
             $bogoStatus=false;
 
-            $bogo = Bogo::where('status', 1)
-            ->whereDate('start_date', '<=', $today)
-            ->whereDate('end_date', '>=', $today)
-            ->where(function ($query) use ($product_info) {
-                $query->where('product_id', $product_info->id)
-                    ->orWhere(function ($q) use ($product_info) {
-                        $q->whereNotNull('subcategory_id')
-                        ->where('subcategory_id', $product_info->subcategory_id);
-                    })
-                    ->orWhere(function ($q) use ($product_info) {
-                        $q->whereNull('subcategory_id')
-                        ->where('category_id', $product_info->category_id);
-                    });
-
-                if (!empty($product_info->brand_id)) {
-                    $query->orWhere('brand_id', $product_info->brand_id);
-                }
-            })
-            ->first();
-
-            if ($bogo) {
-                $bogoStatus=true;
-            } 
-
-            // $offerDetails=[];
+            $mainPrice = $product_info->get_product_variants->first()->variant_price ?? null;
+            $deal = Helper::resolveProductDeal($product_info->id, $product_info->category_id, $product_info->subcategory_id, $product_info->brand_id, $mainPrice);
+            $bogoStatus = $deal['is_bogo'];
             $offerDetails = (object)[];
-            $offer = Offers::where('status', 1)
-            ->whereDate('expiry_date', '>=', $today)
-            ->where(function ($query) use ($product_info) {
-                $query->where('product_id', $product_info->id)
-                    ->orWhere('category_id', $product_info->category_id)
-                    ->orWhere('subcategory_id', $product_info->subcategory_id)
-                    ->orWhere('brand_id', $product_info->brand_id);
-            })
-            ->first(); 
 
-            if ($offer) {
+            if ($deal['is_offer'] && $deal['offer']) {
+                $offer = $deal['offer'];
                 $offer_label = '';
-                $formatted_discount = rtrim(rtrim(number_format($offer->dis_amount, 2, '.', ''), '0'), '.');
-                if ($offer->offer_type == 'flat') {
+                $formatted_discount = rtrim(rtrim(number_format($deal['discount_amount'], 2, '.', ''), '0'), '.');
+                if ($deal['offer_type'] == 'flat') {
                     $offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
-                } elseif ($offer->offer_type == 'percentage') {
+                } elseif ($deal['offer_type'] == 'percentage') {
                     $offer_label = $formatted_discount  . '% off';
                 }
 
                 $offerDetails = (object)[
-                    'offer_type' => $offer->offer_type,
-                    'discount_amount' => $offer->dis_amount,
+                    'offer_type' => $deal['offer_type'],
+                    'discount_amount' => $deal['discount_amount'],
                     'offer_label' => $offer_label,
-                    'offer_status'=> $offer ? true : false
+                    'offer_status'=> true
                 ];
-            } 
+            } else {
+                $offerDetails = (object)[
+                    'offer_type' => null,
+                    'discount_amount' => 0,
+                    'offer_label' => '',
+                    'offer_status'=> false
+                ];
+            }
 
             // Add BOGO info into offerDetails
             $offerDetails->bogoStatus = $bogoStatus;
@@ -2024,35 +1801,25 @@ class ProductController extends Controller
                 $product_category_id = $product_info->category_id;
                 $product_brand_id = $product_info->brand_id;
 
-                // -----Offer-----
-                $offer = Offers::where('status', 1)
-                    ->whereDate('expiry_date', '>=', $today)
-                    ->where(function ($query) use ($variant, $product_subcategory_id, $product_category_id, $product_brand_id) {
-                        $query->where('product_id', $variant->product_id)
-                            ->orWhere(function ($q) use ($product_subcategory_id) {
-                                $q->whereNotNull('subcategory_id')
-                                ->where('subcategory_id', $product_subcategory_id);
-                            })
-                            ->orWhere(function ($q) use ($product_category_id) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product_category_id);
-                            });
+                // Deal resolution (BOGO > Offer, with Product > Subcategory > Category > Brand)
+                $deal = Helper::resolveProductDeal($variant->product_id, $product_category_id, $product_subcategory_id, $product_brand_id, $variant->variant_price);
+                $discounted_price = 0;
+                $offer_status = false;
+                $offer_type = null;
+                $discount_amount = 0;
 
-                        if (!empty($product_brand_id)) {
-                            $query->orWhere('brand_id', $product_brand_id);
-                        }
-                    })
-                    ->first();
-
-                $discounted_price=0;
-                if($offer)
-                {
+                if ($deal['is_offer'] && $deal['offer']) {
                     $offer_status = true;
-                    $offer_type = $offer->offer_type ?? null;
-                    $discount_amount = $offer->dis_amount ?? 0;
+                    $offer_type = $deal['offer_type'];
+                    $discount_amount = $deal['discount_amount'];
 
                     if ($offer_type == 'flat') {
-                        $discounted_price = max(0, $variant->variant_price - $discount_amount);
+                        if ($variant->variant_price > $discount_amount) {
+                            $discounted_price = max(0, $variant->variant_price - $discount_amount);
+                        } else {
+                            $discounted_price = 0;
+                            $offer_status = false;
+                        }
                     } elseif ($offer_type == 'percentage') {
                         $discounted_price = max(0, $variant->variant_price - ($variant->variant_price * $discount_amount / 100));
                     }
@@ -2066,7 +1833,10 @@ class ProductController extends Controller
                     'variant_unit'=>strval(@$variant->variant_uof),
                     'variant_price'=>strval(@$variant->variant_price),
                     // 'variant_discount_price'=> strval(@$variant->variant_discounted_price),
-                    'variant_discount_price'=> strval((int)$discounted_price)
+                    'variant_discount_price'=> ($discounted_price > 0) ? strval(round($discounted_price, 2)) : '0',
+                    'offer_status' => (bool)$offer_status,
+                    'offer_type' => $offer_type,
+                    'discount_amount' => strval($discount_amount),
                 ];
             }          
             $result['code']     =    strval(1);
@@ -2092,7 +1862,6 @@ class ProductController extends Controller
     //     {
     //         $categoryData  = Categories::with(['subcategory'=>function ($query){
     //             $query->where('status',1);
-    //         }])->where('status',1)->get();
     //         $brandData = Brand::where('status',1)->orderBy('title','asc')->get();
          
 
@@ -2100,49 +1869,35 @@ class ProductController extends Controller
     //         if (!empty($categoryData)) {
     //             $categoryArr = [];
     //             foreach ($categoryData as $category) {                    
-    //                 if ($request->language == 1) {
-    //                     $category_title = $category->title_fr ?? $category->title;
-    //                 } else {
+    //                     $category_title = $category->title;
     //                     $category_title = $category->title ?? '';
-    //                 }    
                     
     //                 $subcategory = [];
     //                 if(!empty($category->subcategory)){
     //                     foreach($category->subcategory as $sub_category){
-    //                         if ($request->language == 1) {
-    //                             $title = $sub_category->title_fr ?? $sub_category->title;
-    //                         } else {
+    //                             $title = $sub_category->title;
     //                             $title = $sub_category->title ?? '';
-    //                         } 
     //                         $subcategory[] = [
     //                             'id'=>strval(@$sub_category->id),
     //                             'title'=>strval(@$title)
     //                         ];
-    //                     }
-    //                 }
                     
     //                 $categoryArr['category_list'][] = [
     //                     'id'=>strval(@$category->id),
     //                     'title'=>strval(@$category_title),
     //                     'subcategory_list'=> $subcategory
     //                 ];
-    //             }
 
     //             if (!empty($brandData)) {
     //                 $brandArr = [];
     //                 foreach ($brandData as $brands) {                    
-    //                     if ($request->language == 1) {
-    //                         $title = $brands->title_fr ?? $brands->title;
-    //                     } else {
+    //                         $title = $brands->title;
     //                         $title = $brands->title ?? '';
-    //                     }
 
     //                     $brandArr['brand_list'][] = [
     //                         'id'=>strval(@$brands->id),
     //                         'title'=>strval(@$title),
     //                     ];
-    //                 }                    
-    //             }
                
     //             $product_val =  new Product;
     //             $product_price = [];
@@ -2151,13 +1906,10 @@ class ProductController extends Controller
     //             $product_price['min_price'] = "0";
     //             if (!empty($product_max_price)) {
     //                 $product_price['max_price'] = $product_max_price->max_price;
-    //             }               
     //             if (!empty($product_min_price->min_price)) {
     //                 $product_price['min_price'] = $product_min_price->min_price;
-    //             }
 
     //             $mainArr = array_merge($categoryArr,$brandArr,$product_price);
-    //         }
             
     //         $result['code']     =  strval(1);
     //         $result['message']  =  'success';
@@ -2165,14 +1917,11 @@ class ProductController extends Controller
     //         $mainResult   =   $result;
     //         return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
 
-    //     }else{
     //         $result['code']     =  strval(0);
     //         $result['message']  =   'something_went_wrong';
     //         $result['result']       =   [];
     //         $mainResult   =   $result;
     //         return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //     }
-    // }
 
         public function productsfiltter(Request $request){
         $result = [];
@@ -2208,7 +1957,7 @@ class ProductController extends Controller
             }
             
             $products =  DB::table('product as p')
-                        ->select('p.id as productId','p.average_rating','p.product_name','p.product_name_fr','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.offer','p.is_product_bestseller','p.category_id','p.subcategory_id','p.brand_id')
+                        ->select('p.id as productId','p.average_rating','p.product_name','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.is_product_bestseller','p.category_id','p.subcategory_id','p.brand_id')
                         ->join('product_image as pi', 'p.id', '=', 'pi.product_id')
                         ->where('pi.status', '=', 1)
                         ->join('categories as c', 'p.category_id', '=', 'c.id')                    
@@ -2269,20 +2018,12 @@ class ProductController extends Controller
             if (!empty($categoryData)) {
                 $categoryArr = [];
                 foreach ($categoryData as $category) {                    
-                    if ($request->language == 1) {
-                        $category_title = $category->title_fr ?? $category->title;
-                    } else {
-                        $category_title = $category->title ?? '';
-                    }    
+                        $category_title = $category->title ?? '';    
                     
                     $subcategory = [];
                     if(!empty($category->subcategory)){
                         foreach($category->subcategory as $sub_category){
-                            if ($request->language == 1) {
-                                $title = $sub_category->title_fr ?? $sub_category->title;
-                            } else {
-                                $title = $sub_category->title ?? '';
-                            } 
+                                $title = $sub_category->title ?? ''; 
                             $subcategory[] = [
                                 'id'=>strval(@$sub_category->id),
                                 'title'=>strval(@$title)
@@ -2300,11 +2041,7 @@ class ProductController extends Controller
                 if (!empty($brandData)) {
                     $brandArr = [];
                     foreach ($brandData as $brands) {                    
-                        if ($request->language == 1) {
-                            $title = $brands->title_fr ?? $brands->title;
-                        } else {
                             $title = $brands->title ?? '';
-                        }
 
                         $brandArr['brand_list'][] = [
                             'id'=>strval(@$brands->id),
@@ -2513,7 +2250,6 @@ class ProductController extends Controller
     //              'error'=>$validator->messages(),
     //              'data' => null
     //          ], 200);
-    //      } 
  
     //     $userData = DB::table('main_users')->join('favorite_product','main_users.id','favorite_product.user_id')->select(DB::raw('group_concat(favorite_product.product_id) as product_ids') )->where('main_users.uniqid',$request->uniqid)->groupBy('main_users.id')->where('favorite_product.status',1)->first();
         
@@ -2526,7 +2262,6 @@ class ProductController extends Controller
     //         $page = $request->page;
     //         if($page==''){
     //             $page = 1;
-    //         }
     //         $products = $products->paginate(8, ['*'], 'page', $page);
             
     //         $result = [];
@@ -2535,20 +2270,15 @@ class ProductController extends Controller
     //             $is_favourite = 0;
     //             foreach($products as $data){
     //                 $is_favourite = 1;
-    //                 if ($request->language == 1) {
-    //                     $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-    //                 } else {
+    //                     $title = $data->product_name;
     //                     $title = $data->product_name ?? '';
-    //                 } 
     //                 $product_image = $data->get_product_images->first();
     //                 $product_variant = $data->get_product_variants->first();
     //                 $product_unit = Helper::getUnitById($product_variant->variant_uof);
     //                 $product_size =  ($product_variant->variant_size) ? $product_variant->variant_size . ' ' . $product_unit : '' ;
     //                 if(file_exists(public_path() . '/uploads/product/' . $product_image->image)){
     //                     $image_path =  asset('uploads/product/' . $product_image->image);
-    //                 }else{
     //                     $image_path =  asset('assets/frontend/images/image-not-avilable.png');
-    //                 }
     
     //                 $original_price = ($product_variant->variant_price) ? $product_variant->variant_price :'';
                     
@@ -2565,26 +2295,19 @@ class ProductController extends Controller
     //                     'is_favourite' => $is_favourite,
     //                     'variant_id'=>strval(@$product_variant->id),
     //                 ];
-    //             }
     //             $result['code']     =    strval(1);
     //             $result['message']  =   'success';
     //             $result['result']   =   $productDataArr; 
-    //         }else{
     //             $result['code']     =   strval(0);
     //             $result['message']  =   'no_data_found';
     //             $result['result']   =   [];
-    //         }
-    //     }else{
     //             $result['code']     =   strval(-5);
     //             $result['message']  =   'no_data_found';
     //             // $result['result']   =   [];
-    //     }    
     //     $mainResult = $result;       
     //     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));     
-    // }
 
-    public function favoriteList(Request $request)
-    {   
+    public function favoriteList(Request $request){   
          $validator = \Validator::make($request->all(), [
              'uniqid' => 'required',
              'token' => 'required',
@@ -2617,58 +2340,12 @@ class ProductController extends Controller
             if($products)
             {
                 foreach ($products as $favour) {
-                        $bogo = Bogo::where('status', 1)
-                            ->whereDate('start_date', '<=', $today)
-                            ->whereDate('end_date', '>=', $today)
-                            ->where(function ($query) use ($favour) {
-                                $query->where('product_id', $favour->id)
-                                    ->orWhere(function ($q) use ($favour) {
-                                        $q->whereNotNull('subcategory_id')
-                                            ->where('subcategory_id', $favour->subcategory_id);
-                                    })
-                                    ->orWhere(function ($q) use ($favour) {
-                                        $q->whereNull('subcategory_id')
-                                            ->where('category_id', $favour->category_id);
-                                    });
-
-                                if (!empty($favour->brand_id)) {
-                                    $query->orWhere('brand_id', $favour->brand_id);
-                                }
-                            })
-                            ->first();
-
-                        $favour->bogo_status = $bogo ? true : false; 
-
-
-                        // offer check
-                        $offer = Offers::where('status', 1)
-                            ->whereDate('expiry_date', '>=', $today)
-                            ->where(function ($query) use ($favour) {
-                        $query->where('product_id', $favour->id)
-                            ->orWhere(function ($q) use ($favour) {
-                                $q->whereNotNull('subcategory_id')
-                                    ->where('subcategory_id', $favour->subcategory_id);
-                            })
-                            ->orWhere(function ($q) use ($favour) {
-                                $q->whereNull('subcategory_id')
-                                    ->where('category_id', $favour->category_id);
-                            });
-
-                        if (!empty($favour->brand_id)) {
-                            $query->orWhere('brand_id', $favour->brand_id);
-                        }
-                    })
-                    ->first();
-
-                    if ($offer) {
-                        $favour->offer_status = true;
-                        $favour->discount_amount = $offer->dis_amount;
-                        $favour->offer_type = $offer->offer_type;
-                    } else {
-                        $favour->offer_status = false;
-                        $favour->discount_amount = 0;
-                        $favour->offer_type = null;
-                    }
+                    $varPrice = $favour->get_product_variants->first()->variant_price ?? null;
+                    $deal = Helper::resolveProductDeal($favour->id, $favour->category_id, $favour->subcategory_id, $favour->brand_id, $varPrice);
+                    $favour->bogo_status = $deal['is_bogo'];
+                    $favour->offer_status = $deal['is_offer'];
+                    $favour->discount_amount = $deal['discount_amount'];
+                    $favour->offer_type = $deal['offer_type'];
                 }
             }
 
@@ -2694,11 +2371,7 @@ class ProductController extends Controller
                         }
                     }
 
-                    if ($request->language == 1) {
-                        $title = ($data->product_name_fr) ? $data->product_name_fr : $data->product_name;
-                    } else {
-                        $title = $data->product_name ?? '';
-                    } 
+                    $title = $data->product_name ?? ''; 
                     $product_image = $data->get_product_images->first();
                     $product_variant = $data->get_product_variants->first();
                     $product_unit = Helper::getUnitById($product_variant->variant_uof);
@@ -2711,7 +2384,7 @@ class ProductController extends Controller
     
                     $original_price = ($product_variant->variant_price) ? $product_variant->variant_price :'';
                     
-                    $discounted_price = ($product_variant->variant_discounted_price == '' && $product_variant->variant_discounted_price == 0) ? $product_variant->variant_discounted_price : NULL;
+                    $discounted_price = (!empty($product_variant->variant_discounted_price) && $product_variant->variant_discounted_price != 0.00) ? $product_variant->variant_discounted_price : NULL;
                     
                     // offer and Bogo status 
                     $offer_status = $data->offer_status ? true: false;
@@ -2727,9 +2400,13 @@ class ProductController extends Controller
 
                         if ($offer_type == 'flat') {
                             $offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
+                            if ((float)$original_price > (float)$discount_amount) {
+                                $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
+                            }
                         } elseif ($offer_type == 'percentage') {
                             $offer_label = $formatted_discount  . '% off';
                             $discount_amount= max(0, $original_price * $formatted_discount / 100);
+                            $discounted_price = number_format(max(0, (float)$original_price - (float)$discount_amount), 2, '.', '');
                         }
                     }
 
@@ -3084,7 +2761,6 @@ class ProductController extends Controller
         } 
         // $new = array_filter($product_variants, function ($var) use ($filterBy) {
         //     return ($var['name'] == $filterBy);
-        // });
 
         $productData = ProductVariants::getProductDetalsBasedOnVariant()->whereIn('id', $variantIds)->get(); 
         if(!empty($productData)){
@@ -3095,11 +2771,7 @@ class ProductController extends Controller
             foreach($productData as $data){
                 $get_qty = array_column($product_variants, $data->id);
                 $get_qty = implode('',$get_qty);
-                if ($language == 1) {
-                    $title = ($data->get_product_details->product_name_fr) ? $data->get_product_details->product_name_fr : $data->get_product_details->product_name;
-                } else {
-                    $title = $data->get_product_details->product_name?:'';
-                } 
+                $title = $data->get_product_details->product_name ?? ''; 
                 $product_image = $data->get_product_details->get_product_images->first();
                 //$product_variant = $data->get_product_details->get_product_variants->first();
                 $product_unit = Helper::getUnitById($data->variant_uof);
@@ -3209,7 +2881,6 @@ class ProductController extends Controller
     //                 'error'=>$validator->messages(),
     //                 'data' => null
     //             ], 200);
-    //         }
     //         $coupon_code = $request->coupon_code;
     //         if($request->is_guest==1){
     //             $validator = \Validator::make($request->all(), [
@@ -3222,12 +2893,10 @@ class ProductController extends Controller
     //                     'error'=>$validator->messages(),
     //                     'data' => null
     //                 ], 200);
-    //             }
     //             $product_variants =  $request->product_variants;  
     //             $response = $this->getCartData($request->language,$product_variants,$coupon_code);
     //             return response ()->json(new \App\Http\Resources\V1\SettingResource($response));               
                 
-    //         }else{
     //             $validator = \Validator::make($request->all(), [
     //                 'uniqid' => 'required',
     //                 'token' => 'required',
@@ -3239,12 +2908,10 @@ class ProductController extends Controller
     //                     'error'=>$validator->messages(),
     //                     'data' => null
     //                 ], 200);
-    //             }
     //             $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid,$request->token);
     //             if ($response['code'] != 1) {
     //                 $mainResult   =   $response;
     //                 return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //             }
                 
     //             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
     //             $cartData = Cart::select(DB::raw('group_concat(product_variant_id) as variantIds'))->where('user_id', $userData->id)->groupBy('user_id')->where('status', 1)->first();
@@ -3256,7 +2923,6 @@ class ProductController extends Controller
                         
     //                 $mainResult   =   $result;
     //                 return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //             }
 
     //             $variantIds ="";
     //             if(!empty($cartData)){
@@ -3281,7 +2947,6 @@ class ProductController extends Controller
     //                         if($is_bogo)
     //                         {
     //                             $bogo_label = 'BOGO';
-    //                         }      
 
     //                         if($is_offer)
     //                         {
@@ -3289,26 +2954,18 @@ class ProductController extends Controller
 
     //                             if ($offer_type == 'flat') {
     //                                 $offer_label = 'Flat ' . $formatted_discount  . ' GH₵ off';
-    //                             } elseif ($offer_type == 'percentage') {
     //                                 $offer_label = $formatted_discount  . '% off';
-    //                             }
-    //                         }
 
                             
-    //                         if ($request->language == 1) {
-    //                             $title = ($data->get_product_details->product_name_fr) ? $data->get_product_details->product_name_fr : $data->get_product_details->product_name;
-    //                         } else {
+    //                             $title = $data->get_product_details->product_name;
     //                             $title = $data->get_product_details->product_name?:'';
-    //                         } 
     //                         $product_image = $data->get_product_details->get_product_images->first();
     //                         //$product_variant = $data->get_product_details->get_product_variants->first();
     //                         $product_unit = Helper::getUnitById($data->variant_uof);
     //                         $product_size =  ($data->variant_size) ? $data->variant_size . ' ' . $product_unit : '' ;
     //                         if(file_exists(public_path() . '/uploads/product/' . $product_image->image)){
     //                             $image_path =  asset('uploads/product/' . $product_image->image);
-    //                         }else{
     //                             $image_path =  asset('assets/frontend/images/image-not-avilable.png');
-    //                         }
     //                         $variant_org_price = $data->variant_price;
     //                         $original_price = ($data->variant_price) ? $data->variant_price * $get_qty:0;
     //                         $org_price += $original_price ;
@@ -3318,9 +2975,7 @@ class ProductController extends Controller
     //                             $variant_dis_price = $data->variant_discounted_price;                             
     //                             $discounted_price  = $data->variant_discounted_price  * $get_qty ;
     //                             $total_discount_price += $original_price - $discounted_price  ;
-    //                        }else{
     //                             $variant_dis_price = 0;
-    //                        }  
 
     //                         $product_variant_stock =  $data->available_qty;
                            
@@ -3343,14 +2998,11 @@ class ProductController extends Controller
     //                             'product_variant_stock'=>$product_variant_stock,  
 
     //                         ];            
-    //                     }
 
     //                     $total_products_price = $org_price;
     //                     if(in_array(true, $is_product_discount)){
     //                         $final_amount = ($total_products_price - $total_discount_price);
-    //                     }else{
     //                         $final_amount =  $total_products_price;
-    //                     }
             
                         
     //                     $productDataArr['coupon_discount_amount'] = NULL ;
@@ -3363,9 +3015,7 @@ class ProductController extends Controller
     //                             $coupon_code_price = round($coupon_code_price,2);
     //                             $total_amount = round(($final_amount - $coupon_code_price), 2);
     //                             $productDataArr['coupon_discount_amount'] = strval(@$coupon_code_price) ;
-    //                         }   
     //                         $productDataArr['coupon_status'] =  $coupon_info;             
-    //                     }
 
     //                     $tax_amount = 0;
     //                     $tax_percentage = 0;
@@ -3373,9 +3023,7 @@ class ProductController extends Controller
     //                         $tax_amount = (Helper::Settings('tax') / 100) * $final_amount;
     //                         $tax_percentage = Helper::Settings('tax');
     //                         $total_amount = $final_amount + $tax_amount;
-    //                     }else{
     //                         $total_amount = $final_amount;
-    //                     }            
                         
 
     //                     $productDataArr['total_orignal_price'] = strval(@$org_price) ;
@@ -3390,19 +3038,14 @@ class ProductController extends Controller
     //                     $result['result']   =   $productDataArr; 
     //                     $mainResult   =   $result;
     //                     return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //                 }else{
     //                     $result['code']     =  strval(1);
     //                     $result['message']  =  'no_data_found';
     //                     $result['result']   =  []; 
 
     //                     $mainResult   =   $result;
     //                     return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //                 }
-    //             } 
     //             $response = $this->getCartData($request->language,$variantIds);
     //             return response ()->json(new \App\Http\Resources\V1\SettingResource($response));
-    //         }
-    //     }else{
        
     //         $result['code']     =  strval(0);
     //         $result['message']  =  'something_went_wrong';
@@ -3410,8 +3053,6 @@ class ProductController extends Controller
                 
     //         $mainResult   =   $result;
     //         return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //     }
-    // }
 
     // 2 sep 2025
      public function cartList(Request $request){
@@ -3466,6 +3107,9 @@ class ProductController extends Controller
                 }
                 
                 $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
+                if ($userData) {
+                    Helper::syncCartDeals($userData->id, $request->uniqid);
+                }
                 $cartData = Cart::select(DB::raw('group_concat(product_variant_id) as variantIds'))->where('user_id', $userData->id)->groupBy('user_id')->where('status', 1)->first();
                 
                 if(empty($cartData)){
@@ -3517,11 +3161,7 @@ class ProductController extends Controller
                             }
 
                             
-                            if ($request->language == 1) {
-                                $title = ($data->get_product_details->product_name_fr) ? $data->get_product_details->product_name_fr : $data->get_product_details->product_name;
-                            } else {
-                                $title = $data->get_product_details->product_name?:'';
-                            } 
+                                $title = $data->get_product_details->product_name ?? ''; 
                             $product_image = $data->get_product_details->get_product_images->first();
                             //$product_variant = $data->get_product_details->get_product_variants->first();
                             $product_unit = Helper::getUnitById($data->variant_uof);
@@ -3540,7 +3180,12 @@ class ProductController extends Controller
                                 $formatted_discount = rtrim(rtrim(number_format($discount_amount, 2, '.', ''), '0'), '.');
 
                                 if ($offer_type == 'flat') {
-                                    $display_discount_price = max(0, $display_price - $discount_amount);
+                                    if ($display_price > $discount_amount) {
+                                        $display_discount_price = max(0, $display_price - $discount_amount);
+                                    } else {
+                                        $display_discount_price = $display_price;
+                                        $is_offer = false;
+                                    }
                                 } elseif ($offer_type == 'percentage') {
                                     $display_discount_price = max(0, $display_price - ($display_price * $discount_amount / 100));
                                     $display_discount_amount = max(0, $display_price * $formatted_discount / 100);
@@ -3556,11 +3201,16 @@ class ProductController extends Controller
                             // ✅ Apply offer or variant discount
                             if (!$is_bogo && $is_offer) {
                                 if ($offer_type == 'flat') {
-                                    $discount_price = max(0, $original_price - ($discount_amount * $get_qty));
+                                    if ($data->variant_price > $discount_amount) {
+                                        $discount_price = max(0, $original_price - ($discount_amount * $get_qty));
+                                        $is_product_discount = true;
+                                    } else {
+                                        $discount_price = $original_price;
+                                    }
                                 } elseif ($offer_type == 'percentage') {
                                     $discount_price = max(0, $original_price - ($original_price * $discount_amount / 100));
+                                    $is_product_discount = true;
                                 }
-                                $is_product_discount = true;
                             } elseif ($data->variant_discounted_price && $data->variant_discounted_price != 0) {
                                 $discount_price = $data->variant_discounted_price * $get_qty;
                                 $is_product_discount = true;
@@ -3697,8 +3347,33 @@ class ProductController extends Controller
          if($post)
         {
             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
+            if ($userData) {
+                Helper::syncCartDeals($userData->id, $request->uniqid);
+            }
 
-            $cartData = DB::table('cart')->leftjoin('product','product.id','=','cart.product_id')->leftJoin('main_users','main_users.id','=','product.supplier_id')->select('cart.*','product.product_image','product.uniqid as product_unique_id','product.product_name','main_users.store_name','main_users.id as store_id')->where('cart.user_id',$userData->id)->where('cart.status',1)->where('product.status',1)->where('product.is_admin_approve',1)->get();
+            $cartData = DB::table('cart')
+                ->leftJoin('product', 'product.id', '=', 'cart.product_id')
+                ->leftJoin('main_users', 'main_users.id', '=', 'product.supplier_id')
+                ->leftJoin('product_variants', 'product_variants.id', '=', 'cart.product_variant_id')
+                ->leftJoin('uofs', 'uofs.id', '=', 'product_variants.variant_uof')
+                ->select(
+                    'cart.*',
+                    'product.product_image',
+                    'product.uniqid as product_unique_id',
+                    'product.product_name',
+                    'main_users.store_name',
+                    'main_users.id as store_id',
+                    'product_variants.variant_size',
+                    'product_variants.variant_price',
+                    'product_variants.variant_discounted_price',
+                    'product_variants.available_qty',
+                    'uofs.title as unit_title'
+                )
+                ->where('cart.user_id', $userData->id)
+                ->where('cart.status', 1)
+                ->where('product.status', 1)
+                ->where('product.is_admin_approve', 1)
+                ->get();
 
             if (!empty($cartData->toArray())) {
                 $cartItemCount = $cartData->count();
@@ -3729,15 +3404,29 @@ class ProductController extends Controller
             // echo "<pre>";print_r($cartData->toArray());exit();
             $cartArr = [];
             foreach ($cartData as $cart) {
+                $unit = !empty($cart->unit_title) ? strtoupper(trim($cart->unit_title)) : '';
+                $size = ($cart->variant_size) ? $cart->variant_size . ($unit ? ' ' . $unit : '') : '';
+                $availQty = $cart->available_qty !== null ? (int)$cart->available_qty : null;
+                $isOutOfStock = ($availQty !== null && $availQty <= 0) || ($availQty !== null && $cart->quantity > $availQty);
+
                 $cartList['cart_id'] = strval(@$cart->id);
                 $cartList['product_id'] = strval(@$cart->product_id);
+                $cartList['variant_id'] = strval(@$cart->product_variant_id ?? '');
+                $cartList['product_variant_id'] = strval(@$cart->product_variant_id ?? '');
                 $cartList['store_id'] = strval(@$cart->store_id);
                 $cartList['store_name'] = strval(@$cart->store_name);
                 $cartList['product_name'] = strval(@$cart->product_name);
-                $cartList['product_img'] = strval(@$cart->product_image ? asset( PRODUCT_PATH . $cart->product_image) : '');
+                $cartList['product_size'] = strval($size);
+                $cartList['available_qty'] = $availQty;
+                $cartList['is_out_of_stock'] = (bool)$isOutOfStock;
+                $cartList['product_img'] = strval(@$cart->product_image ? asset(PRODUCT_PATH . $cart->product_image) : '');
                 $cartList['quantity'] = strval(@$cart->quantity);
                 $cartList['product_discounted_price'] = strval(@$cart->total_price);
                 $cartList['product_price'] = strval(@$cart->product_price);
+                $cartList['is_bogo'] = (bool)(@$cart->is_bogo);
+                $cartList['is_offer'] = (bool)(@$cart->is_offer);
+                $cartList['offer_type'] = strval(@$cart->offer_type ?? '');
+                $cartList['discount_amount'] = strval(@$cart->discount_amount ?? '');
                 $cartArr[] = $cartList;
             }
                 $mainArr['product_list'] = $cartArr;
@@ -4219,17 +3908,12 @@ class ProductController extends Controller
             //         if($pdd->discount_price != '0')
             //         {
             //             $sort = "product.discount_price";
-            //         }
             //         else
             //         {
             //             $sort = "product.retail_price";
-            //         }
-            //     }
-            // }
             // else
             // {
             //     $sort = "product.retail_price";
-            // }
 
             $sort = "product.retail_price";
 
@@ -4314,7 +3998,6 @@ class ProductController extends Controller
         //         'error'=>$validator->messages(),
         //         'data' => null
         //     ], 200);
-        // }
 
         // $post = $request->all();
 
@@ -4340,31 +4023,51 @@ class ProductController extends Controller
         // if (empty($storeMapData->toArray())) {
         //     // echo "string";exit();
         //     $storeMapData = DB::table('store_details')->leftjoin('main_users','main_users.id','=','store_details.wholesaler_id')->select('store_details.*','main_users.store_name','main_users.profile')->orderby('store_details.id','DESC')->get();
-        // }
 
-        if ($current_lat) {
-        // echo "string";exit;
-         $storeMapData = DB::table('store_details')->leftjoin('main_users','main_users.id','=','store_details.wholesaler_id')->select('store_details.*','main_users.store_name','main_users.profile',DB::raw("(3959 * acos(cos(radians('" . $current_lat . "')) * cos(radians(store_details.latitude)) * cos( radians(store_details.longitude) - radians('" . $current_long . "')) + sin(radians('" . $current_lat . "')) * sin(radians(store_details.latitude))))* 0.621371 as distance"))->where('store_details.status',1)->havingRaw('distance <='.$diff)->orderby('distance','DESC')->get();
+        if ($current_lat && $current_long) {
+            $storeMapData = DB::table('store_details')
+                ->select('store_details.*', DB::raw("(3959 * acos(cos(radians('" . $current_lat . "')) * cos(radians(store_details.latitude)) * cos( radians(store_details.longitude) - radians('" . $current_long . "')) + sin(radians('" . $current_lat . "')) * sin(radians(store_details.latitude)))) * 0.621371 as distance"))
+                ->where('store_details.status', 1)
+                ->havingRaw('distance <= ' . $diff)
+                ->orderBy('distance', 'ASC')
+                ->get();
+        } else {
+            $storeMapData = DB::table('store_details')
+                ->select('store_details.*')
+                ->orderBy('store_details.id', 'DESC')
+                ->where('store_details.status', 1)
+                ->get();
+        }
 
-    }else{
-        // echo "string2";exit;
-        $storeMapData = DB::table('store_details')->leftjoin('main_users','main_users.id','=','store_details.wholesaler_id')->select('store_details.*','main_users.store_name','main_users.profile')->orderby('store_details.id','DESC')->where('store_details.status',1)->get();
-    }
+        if (!empty($storeMapData) && count($storeMapData) > 0) {
+            $mainArr = [];
+            $mapArr = [];
+            foreach ($storeMapData as $map) {
+                $storeTiming = DB::table('store_timing_week')
+                    ->leftjoin('week_list', 'week_list.id', '=', 'store_timing_week.week_id')
+                    ->where('store_timing_week.status', 1)
+                    ->where('store_timing_week.store_id', $map->id)
+                    ->select('store_timing_week.*', 'week_list.name as week_name')
+                    ->orderBy('store_timing_week.week_id', 'ASC')
+                    ->get();
 
-        // echo "<pre>";print_r($storeMapData->toArray());exit();
-        if (!empty($storeMapData->toArray())) {
-                $mainArr = [];
-                $mapArr = [];
-                foreach ($storeMapData as $map) {
+                $contactNumber = '';
+                if (!empty($map->phone_code)) {
+                    $contactNumber .= '+' . trim($map->phone_code) . ' ';
+                }
+                if (!empty($map->contact_number)) {
+                    $contactNumber .= trim($map->contact_number);
+                }
 
-                    $storeTiming = DB::table('store_timing_week')->leftjoin('week_list','week_list.id','=','store_timing_week.week_id')->where('store_timing_week.status',1)->where('store_timing_week.store_id',$map->id)->select('store_timing_week.*','week_list.name as week_name')->get();
-                    // echo "<pre>";print_r($storeTiming->toArray());exit();
-                    $mapList['id'] = strval($map->id);
-                    $mapList['store_id'] = strval($map->wholesaler_id);
-                    $mapList['store_name'] = strval($map->store_name);
-                    $mapList['store_logo'] = strval(@$map->profile ? asset( CUSTOMER_PROFILE_PATH . $map->profile) : '');
-                    $mapList['latitude'] = strval($map->latitude);
-                    $mapList['longitude'] = strval($map->longitude);
+                $mapList['id'] = strval($map->id);
+                $mapList['store_id'] = strval($map->id);
+                $mapList['store_name'] = strval($map->store_name);
+                $mapList['store_logo'] = asset('assets/frontend/images/logo.png');
+                $mapList['store_address'] = strval(trim(@$map->address ?? ''));
+                $mapList['store_email'] = strval(trim(@$map->email ?? ''));
+                $mapList['store_contact_number'] = strval(trim($contactNumber));
+                $mapList['latitude'] = strval($map->latitude ?? '');
+                $mapList['longitude'] = strval($map->longitude ?? '');
 
                 $timeArr = [];
                     foreach ($storeTiming as $time) {
@@ -4379,6 +4082,18 @@ class ProductController extends Controller
                     $mapArr[] = $mapList;
                 }
 
+                $cms = Cms::where([
+                    ['status', '=', '1'],
+                    ['id', '=', 28]
+                ])->first();
+
+                $cms_title = $cms->page_name ?? '';
+                $cms_description = $cms->mobile_page_content ?? '';
+                $cms_photo = $cms->photo ?? '';
+
+                $mainArr['cms_title'] = strval($cms_title);
+                $mainArr['cms_description'] = strval(urldecode($cms_description));
+                $mainArr['cms_photo'] = !empty(trim($cms_photo)) ? asset("uploads/cms/" . urldecode($cms_photo)) : '';
                 $mainArr['product_list'] = $mapArr;
 
                 $result['code']     =  strval(1);
@@ -4398,7 +4113,6 @@ class ProductController extends Controller
                     return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
         }
 
-        // }else{
             
         //         $result['code']     =  strval(0);
         //         $result['message']  =   'something_went_wrong';
@@ -4407,6 +4121,5 @@ class ProductController extends Controller
         //         $mainResult   =   $result;
         //         return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
 
-        // }   
     }
 }

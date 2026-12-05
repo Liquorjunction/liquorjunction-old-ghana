@@ -45,8 +45,8 @@ class ProductController extends Controller
 
         $user_id = $this->user_id;
         $product_val =  new Product;
-        $product_max_price = $product_val->getproductMaxPrice();
-        $product_min_price = $product_val->getproductMinPrice();
+        $product_max_price = $product_val->getproductMaxPrice($category_id, $subcategory_id);
+        $product_min_price = $product_val->getproductMinPrice($category_id, $subcategory_id);
         
         $categoryDetails = Categories::where('id',$category_id)->where('status',1)->first();
         // dd($categoryDetails);
@@ -108,15 +108,30 @@ class ProductController extends Controller
         return view("frontend.product.product-list",compact('categoryDetails','user_id','productData','brandData','categories','product_max_price','product_min_price','subCategoryDetails','total_product_count','showing_product_count'));
     }
     
-    public function list(Request $request,$id)
+    public function list(Request $request, $id = null)
+    {
+        $params = $request->query();
+        if ($id) {
+            $params['categories'] = $id;
+        }
+        if ($request->filled('sid')) {
+            $params['subcategories'] = $request->get('sid');
+        }
+        if ($request->filled('search')) {
+            $params['search'] = $request->get('search');
+        }
+        return redirect()->route('products', $params);
+    }
+
+    public function listLegacy(Request $request, $id)
     {
         $category_id = base64_decode($request->id);
         $subcategory_id = base64_decode($request->sid);
 
         $user_id = $this->user_id;
         $product_val =  new Product;
-        $product_max_price = $product_val->getproductMaxPrice();
-        $product_min_price = $product_val->getproductMinPrice();
+        $product_max_price = $product_val->getproductMaxPrice($category_id, $subcategory_id);
+        $product_min_price = $product_val->getproductMinPrice($category_id, $subcategory_id);
         
         $categoryDetails = Categories::where('id',$category_id)->where('status',1)->first();
         $subCategoryDetails = SubCategories::where('id',$subcategory_id)->where('status',1)->where('category_id',$category_id)->first();
@@ -151,7 +166,7 @@ class ProductController extends Controller
         )');
 
         $products =  DB::table('product as p')
-                    ->select('p.id as product_id','p.average_rating','p.product_name','p.product_name_fr','pi.image', 'pv.*', 'pv.final_price','p.category_id','p.subcategory_id','p.brand_id','first_variant.variant_price as product_price','first_variant.variant_size as product_size','first_variant.variant_uof as product_uof')
+                    ->select('p.id as product_id','p.average_rating','p.product_name','pi.image', 'pv.*', 'pv.final_price','p.category_id','p.subcategory_id','p.brand_id','first_variant.variant_price as product_price','first_variant.variant_size as product_size','first_variant.variant_uof as product_uof')
                     ->join('product_image as pi', 'p.id', '=', 'pi.product_id')
                     ->where('pi.status', '=', 1)
                     ->join('categories as c', 'p.category_id', '=', 'c.id')                    
@@ -190,13 +205,18 @@ class ProductController extends Controller
                         ->orderBy('title', 'asc')
                         ->get();
 
-                    // Maximum and minimum price from the list
+                    // Maximum price dynamically from active product variants
                     if (!$products->isEmpty()) {
-                        // $max_price_value = $products->pluck('variant_price')->filter()->max();
-                        $max_price_value = $products->pluck('product_price')->filter()->max();
-                        $max_price_obj = new \stdClass();
-                        $max_price_obj->max_price = number_format((float) $max_price_value, 2, '.', '');
-                        $product_max_price=$max_price_obj;
+                        $productIds = $products->pluck('product_id')->unique()->filter()->toArray();
+                        $maxVariantPrice = DB::table('product_variants')
+                            ->whereIn('product_id', $productIds)
+                            ->where('status', 1)
+                            ->max('variant_price');
+                        if ($maxVariantPrice !== null) {
+                            $max_price_obj = new \stdClass();
+                            $max_price_obj->max_price = ceil((float) $maxVariantPrice);
+                            $product_max_price = $max_price_obj;
+                        }
                     }
 
                     $limit = 16;
@@ -205,63 +225,11 @@ class ProductController extends Controller
                     $productData = $products->skip($current_page_count)->take($limit);
 
                     foreach ($productData as $product) {
-                        $today = Carbon::now()->toDateString();
-
-                        // Bogo check
-                        $bogo = Bogo::where('status', 1)
-                            ->whereDate('start_date', '<=', $today)
-                            ->whereDate('end_date', '>=', $today)
-                            ->where(function ($query) use ($product) {
-                                $query->where('product_id', $product->product_id);
-
-                                if (!empty($product->subcategory_id)) {
-                                    $query->orWhere('subcategory_id', $product->subcategory_id);
-                                }
-
-                                $query->orWhere(function ($q) use ($product) {
-                                    $q->whereNull('subcategory_id')
-                                    ->where('category_id', $product->category_id);
-                                });
-
-                                if (!empty($product->brand_id)) {
-                                    $query->orWhere('brand_id', $product->brand_id);
-                                }
-                            })
-                            ->first();
-
-                        $product->bogo_status = $bogo ? true : false;
-
-                        // offer Check
-                        $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($product) {
-                            $query->where('product_id', $product->product_id);
-
-                            if (!empty($product->subcategory_id)) {
-                                $query->orWhere('subcategory_id', $product->subcategory_id);
-                            }
-
-                            $query->orWhere(function ($q) use ($product) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product->category_id);
-                            });
-
-                            if (!empty($product->brand_id)) {
-                                $query->orWhere('brand_id', $product->brand_id);
-                            }
-                        })
-                        ->first();
-
-                        if ($offer) {
-                            $product->offer_status = true;
-                            $product->discount_amount = $offer->dis_amount;
-                            $product->offer_type = $offer->offer_type;
-                        } else {
-                            $product->offer_status = false;
-                            $product->discount_amount = 0;
-                            $product->offer_type = null;
-                        }
-
+                        $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id);
+                        $product->bogo_status = $deal['is_bogo'];
+                        $product->offer_status = $deal['is_offer'];
+                        $product->discount_amount = $deal['discount_amount'];
+                        $product->offer_type = $deal['offer_type'];
                     }
 
 
@@ -276,6 +244,17 @@ class ProductController extends Controller
     }
 
     public function filterproductlist(Request $request)
+    {
+        $params = $request->query();
+        if ($request->filled('search')) {
+            $params['search'] = $request->get('search');
+        } elseif ($request->filled('keyword')) {
+            $params['search'] = $request->get('keyword');
+        }
+        return redirect()->route('products', $params);
+    }
+
+    public function filterproductlistLegacy(Request $request)
     {
         $keyword = $request->query('search'); 
         $keyword = trim($keyword);
@@ -307,7 +286,7 @@ class ProductController extends Controller
             'p.id as product_id',
             'p.average_rating',
             'p.product_name',
-            'p.product_name_fr',
+            
             'pi.image',
             // DB::raw('COALESCE(NULLIF(pv.variant_discounted_price, ""), pv.variant_price) AS final_price'),
             'pv.final_price',
@@ -352,15 +331,9 @@ class ProductController extends Controller
         ->groupBy('p.id');
 
 
-        if(session::get('language')==2){
-            $categoryData = $categoryData->where('title_fr', 'LIKE', '%'.$keyword.'%')->get();
-            $subcategoryData = $subcategoryData->where('title_fr', 'LIKE', '%'.$keyword.'%')->get();
-            $productDataFilter = $productDataFilter->where('p.product_name_fr', 'LIKE', '%'.$keyword.'%');
-        }else{            
-            $categoryData = $categoryData->where('title', 'LIKE', '%'.$keyword.'%')->get();
-            $subcategoryData = $subcategoryData->where('title', 'LIKE', '%'.$keyword.'%')->get();
-            $productDataFilter = $productDataFilter->where('p.product_name', 'LIKE', '%'.$keyword.'%');
-        }
+        $categoryData = $categoryData->where('title', 'LIKE', '%'.$keyword.'%')->get();
+        $subcategoryData = $subcategoryData->where('title', 'LIKE', '%'.$keyword.'%')->get();
+        $productDataFilter = $productDataFilter->where('p.product_name', 'LIKE', '%'.$keyword.'%');
 
         $productDataFilter = $productDataFilter->orderBy('p.id', 'desc')->get();
 
@@ -387,72 +360,26 @@ class ProductController extends Controller
         ->where('id', $categoryIds)
         ->where('status',1)->get();
 
-        // Maximum and minimum price from the list
+        // Maximum price dynamically from active product variants
         if (!$productDataFilter->isEmpty()) {
-            // $max_price_value = $productDataFilter->pluck('variant_price')->filter()->max();
-             $max_price_value = $productDataFilter->pluck('product_price')->filter()->max();
-            $max_price_obj = new \stdClass();
-            $max_price_obj->max_price = number_format((float) $max_price_value, 2, '.', '');
-            $product_max_price=$max_price_obj;
+            $filteredProductIds = $productDataFilter->pluck('product_id')->unique()->filter()->toArray();
+            $maxVariantPrice = DB::table('product_variants')
+                ->whereIn('product_id', $filteredProductIds)
+                ->where('status', 1)
+                ->max('variant_price');
+            if ($maxVariantPrice !== null) {
+                $max_price_obj = new \stdClass();
+                $max_price_obj->max_price = ceil((float) $maxVariantPrice);
+                $product_max_price = $max_price_obj;
+            }
         }
 
         foreach ($productData as $product) {
-                    $today = Carbon::now()->toDateString();
-
-                    // Bogo Check
-                    $bogo = Bogo::where('status', 1)
-                        ->whereDate('start_date', '<=', $today)
-                        ->whereDate('end_date', '>=', $today)
-                        ->where(function ($query) use ($product) {
-                            $query->where('product_id', $product->product_id);
-
-                            if (!empty($product->subcategory_id)) {
-                                $query->orWhere('subcategory_id', $product->subcategory_id);
-                            }
-
-                            $query->orWhere(function ($q) use ($product) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product->category_id);
-                            });
-
-                            if (!empty($product->brand_id)) {
-                                $query->orWhere('brand_id', $product->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    $product->bogo_status = $bogo ? true : false;
-
-                     // offer Check
-                        $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($product) {
-                            $query->where('product_id', $product->product_id);
-
-                            if (!empty($product->subcategory_id)) {
-                                $query->orWhere('subcategory_id', $product->subcategory_id);
-                            }
-
-                            $query->orWhere(function ($q) use ($product) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product->category_id);
-                            });
-
-                            if (!empty($product->brand_id)) {
-                                $query->orWhere('brand_id', $product->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    if ($offer) {
-                        $product->offer_status = true;
-                        $product->discount_amount = $offer->dis_amount;
-                        $product->offer_type = $offer->offer_type;
-                    } else {
-                        $product->offer_status = false;
-                        $product->discount_amount = 0;
-                        $product->offer_type = null;
-                    }
+            $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id, $product->product_price ?? $product->variant_price ?? null);
+            $product->bogo_status = $deal['is_bogo'];
+            $product->offer_status = $deal['is_offer'];
+            $product->discount_amount = $deal['discount_amount'];
+            $product->offer_type = $deal['offer_type'];
         }
 
         $showing_product_count = 0;
@@ -514,7 +441,7 @@ class ProductController extends Controller
             'p.id as product_id',
             'p.average_rating',
             'p.product_name',
-            'p.product_name_fr',
+            
             'pi.image',
             'pv.final_price',
             'pv.*',
@@ -595,11 +522,7 @@ class ProductController extends Controller
             $productDataFilter = $productDataFilter->orderBy('p.id', 'desc');
         }
 
-        if(session::get('language')==2){
-            $productDataFilter = $productDataFilter->where('p.product_name_fr', 'LIKE', '%'.$keyword.'%');
-        }else{            
-            $productDataFilter = $productDataFilter->where('p.product_name', 'LIKE', '%'.$keyword.'%');
-        }
+        $productDataFilter = $productDataFilter->where('p.product_name', 'LIKE', '%'.$keyword.'%');
 
         $limit = 16;
         $current_page_count = $request->current_page_count;
@@ -609,62 +532,11 @@ class ProductController extends Controller
         $productData = $productDataFilter->skip($current_page_count)->take($limit);
 
         foreach ($productData as $product) {
-            $today = Carbon::now()->toDateString();
-
-            // Bogo Check
-            $bogo = Bogo::where('status', 1)
-                ->whereDate('start_date', '<=', $today)
-                ->whereDate('end_date', '>=', $today)
-                ->where(function ($query) use ($product) {
-                    $query->where('product_id', $product->product_id);
-
-                    if (!empty($product->subcategory_id)) {
-                        $query->orWhere('subcategory_id', $product->subcategory_id);
-                    }
-
-                    $query->orWhere(function ($q) use ($product) {
-                        $q->whereNull('subcategory_id')
-                        ->where('category_id', $product->category_id);
-                    });
-
-                    if (!empty($product->brand_id)) {
-                        $query->orWhere('brand_id', $product->brand_id);
-                    }
-                })
-                ->first();
-
-            $product->bogo_status = $bogo ? true : false;
-
-             // offer Check
-                        $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($product) {
-                            $query->where('product_id', $product->product_id);
-
-                            if (!empty($product->subcategory_id)) {
-                                $query->orWhere('subcategory_id', $product->subcategory_id);
-                            }
-
-                            $query->orWhere(function ($q) use ($product) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product->category_id);
-                            });
-
-                            if (!empty($product->brand_id)) {
-                                $query->orWhere('brand_id', $product->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    if ($offer) {
-                        $product->offer_status = true;
-                        $product->discount_amount = $offer->dis_amount;
-                        $product->offer_type = $offer->offer_type;
-                    } else {
-                        $product->offer_status = false;
-                        $product->discount_amount = 0;
-                        $product->offer_type = null;
-                    }
+            $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id, $product->product_price ?? $product->variant_price ?? null);
+            $product->bogo_status = $deal['is_bogo'];
+            $product->offer_status = $deal['is_offer'];
+            $product->discount_amount = $deal['discount_amount'];
+            $product->offer_type = $deal['offer_type'];
         }
 
         $showing_product_count = 0;
@@ -683,6 +555,15 @@ class ProductController extends Controller
 
     public function filterbrandlist(Request $request)
     {
+        $params = $request->query();
+        if ($request->filled('id')) {
+            $params['brands'] = $request->get('id');
+        }
+        return redirect()->route('products', $params);
+    }
+
+    public function filterbrandlistLegacy(Request $request)
+    {
         $user_id = $this->user_id;
         $brand_id=base64_decode($request->id);
 
@@ -693,18 +574,12 @@ class ProductController extends Controller
         })->where('status', 1)->orderBy('id', 'ASC');
 
         $product_val =  new Product;
-        $product_max_price = $product_val->getproductMaxPrice();
-        $product_min_price = $product_val->getproductMinPrice();
+        $product_max_price = $product_val->getproductMaxPrice(null, null, $brand_id);
+        $product_min_price = $product_val->getproductMinPrice(null, null, $brand_id);
 
         $myBrand = Brand::where('status', 1)->where('id', $brand_id)->first();
 
-        if(session::get('language')==2){
-            $keyword = $myBrand ? $myBrand->title_fr : ''; 
-        }
-        else
-        {
-            $keyword = $myBrand ? $myBrand->title : ''; 
-        }
+        $keyword = $myBrand ? $myBrand->title : '';
 
          $firstVariant = DB::table('product_variants as pv1')
         ->select('pv1.product_id', 'pv1.variant_price','pv1.variant_size','pv1.variant_uof')
@@ -721,7 +596,7 @@ class ProductController extends Controller
             'p.id as product_id',
             'p.average_rating',
             'p.product_name',
-            'p.product_name_fr',
+            
             'pi.image',
             'pv.final_price',
             'pv.*',
@@ -785,73 +660,26 @@ class ProductController extends Controller
         ->where('id', $categoryIds)
         ->where('status',1)->get();
 
-        // Maximum and minimum price from the list
+        // Maximum price dynamically from active product variants
         if (!$productDataFilter->isEmpty()) {
-            // $max_price_value = $productDataFilter->pluck('variant_price')->filter()->max();
-            $max_price_value = $productDataFilter->pluck('product_price')->filter()->max();
-            $max_price_obj = new \stdClass();
-            $max_price_obj->max_price = number_format((float) $max_price_value, 2, '.', '');
-            $product_max_price=$max_price_obj;
+            $filteredProductIds = $productDataFilter->pluck('product_id')->unique()->filter()->toArray();
+            $maxVariantPrice = DB::table('product_variants')
+                ->whereIn('product_id', $filteredProductIds)
+                ->where('status', 1)
+                ->max('variant_price');
+            if ($maxVariantPrice !== null) {
+                $max_price_obj = new \stdClass();
+                $max_price_obj->max_price = ceil((float) $maxVariantPrice);
+                $product_max_price = $max_price_obj;
+            }
         }
 
         foreach ($productData as $product) {
-            $today = Carbon::now()->toDateString();
-
-            // bogo Check
-            $bogo = Bogo::where('status', 1)
-                ->whereDate('start_date', '<=', $today)
-                ->whereDate('end_date', '>=', $today)
-                ->where(function ($query) use ($product) {
-                    $query->where('product_id', $product->product_id);
-
-                    if (!empty($product->subcategory_id)) {
-                        $query->orWhere('subcategory_id', $product->subcategory_id);
-                    }
-
-                    $query->orWhere(function ($q) use ($product) {
-                        $q->whereNull('subcategory_id')
-                        ->where('category_id', $product->category_id);
-                    });
-
-                    if (!empty($product->brand_id)) {
-                        $query->orWhere('brand_id', $product->brand_id);
-                    }
-                })
-                ->first();
-
-            $product->bogo_status = $bogo ? true : false;
-
-
-             // offer Check
-                        $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($product) {
-                            $query->where('product_id', $product->product_id);
-
-                            if (!empty($product->subcategory_id)) {
-                                $query->orWhere('subcategory_id', $product->subcategory_id);
-                            }
-
-                            $query->orWhere(function ($q) use ($product) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product->category_id);
-                            });
-
-                            if (!empty($product->brand_id)) {
-                                $query->orWhere('brand_id', $product->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    if ($offer) {
-                        $product->offer_status = true;
-                        $product->discount_amount = $offer->dis_amount;
-                        $product->offer_type = $offer->offer_type;
-                    } else {
-                        $product->offer_status = false;
-                        $product->discount_amount = 0;
-                        $product->offer_type = null;
-                    }
+            $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id, $product->product_price ?? $product->variant_price ?? null);
+            $product->bogo_status = $deal['is_bogo'];
+            $product->offer_status = $deal['is_offer'];
+            $product->discount_amount = $deal['discount_amount'];
+            $product->offer_type = $deal['offer_type'];
         }
 
         $showing_product_count = 0;
@@ -915,7 +743,7 @@ class ProductController extends Controller
             'p.id as product_id',
             'p.average_rating',
             'p.product_name',
-            'p.product_name_fr',
+            
             'pi.image',
             'pv.final_price',
             'pv.*',
@@ -1006,62 +834,11 @@ class ProductController extends Controller
         $productData = $productDataFilter->skip($current_page_count)->take($limit);
 
         foreach ($productData as $product) {
-            $today = Carbon::now()->toDateString();
-
-            // Bogo Check
-            $bogo = Bogo::where('status', 1)
-                ->whereDate('start_date', '<=', $today)
-                ->whereDate('end_date', '>=', $today)
-                ->where(function ($query) use ($product) {
-                    $query->where('product_id', $product->product_id);
-
-                    if (!empty($product->subcategory_id)) {
-                        $query->orWhere('subcategory_id', $product->subcategory_id);
-                    }
-
-                    $query->orWhere(function ($q) use ($product) {
-                        $q->whereNull('subcategory_id')
-                        ->where('category_id', $product->category_id);
-                    });
-
-                    if (!empty($product->brand_id)) {
-                        $query->orWhere('brand_id', $product->brand_id);
-                    }
-                })
-                ->first();
-
-            $product->bogo_status = $bogo ? true : false;
-
-             // offer Check
-                        $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($product) {
-                            $query->where('product_id', $product->product_id);
-
-                            if (!empty($product->subcategory_id)) {
-                                $query->orWhere('subcategory_id', $product->subcategory_id);
-                            }
-
-                            $query->orWhere(function ($q) use ($product) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product->category_id);
-                            });
-
-                            if (!empty($product->brand_id)) {
-                                $query->orWhere('brand_id', $product->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    if ($offer) {
-                        $product->offer_status = true;
-                        $product->discount_amount = $offer->dis_amount;
-                        $product->offer_type = $offer->offer_type;
-                    } else {
-                        $product->offer_status = false;
-                        $product->discount_amount = 0;
-                        $product->offer_type = null;
-                    }
+            $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id, $product->product_price ?? $product->variant_price ?? null);
+            $product->bogo_status = $deal['is_bogo'];
+            $product->offer_status = $deal['is_offer'];
+            $product->discount_amount = $deal['discount_amount'];
+            $product->offer_type = $deal['offer_type'];
         }
 
         $showing_product_count = 0;
@@ -1138,7 +915,7 @@ class ProductController extends Controller
         )');
         
         $products =  DB::table('product as p')
-                    ->select('p.id as product_id','p.average_rating','p.product_name','p.product_name_fr','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.category_id','p.subcategory_id','p.brand_id','first_variant.variant_price as product_price','first_variant.variant_size as product_size','first_variant.variant_uof as product_uof')
+                    ->select('p.id as product_id','p.average_rating','p.product_name','pi.image', 'pv.*', 'pv.final_price','mvp.count','p.category_id','p.subcategory_id','p.brand_id','first_variant.variant_price as product_price','first_variant.variant_size as product_size','first_variant.variant_uof as product_uof')
                     ->join('product_image as pi', 'p.id', '=', 'pi.product_id')
                     ->where('pi.status', '=', 1)
                     ->join('categories as c', 'p.category_id', '=', 'c.id')                    
@@ -1212,62 +989,11 @@ class ProductController extends Controller
                     $productData = $products->skip($current_page_count)->take($limit);
 
                     foreach ($productData as $product) {
-                        $today = Carbon::now()->toDateString();
-
-                        // Bogo Check
-                        $bogo = Bogo::where('status', 1)
-                            ->whereDate('start_date', '<=', $today)
-                            ->whereDate('end_date', '>=', $today)
-                            ->where(function ($query) use ($product) {
-                                $query->where('product_id', $product->product_id);
-
-                                if (!empty($product->subcategory_id)) {
-                                    $query->orWhere('subcategory_id', $product->subcategory_id);
-                                }
-
-                                $query->orWhere(function ($q) use ($product) {
-                                    $q->whereNull('subcategory_id')
-                                    ->where('category_id', $product->category_id);
-                                });
-
-                                if (!empty($product->brand_id)) {
-                                    $query->orWhere('brand_id', $product->brand_id);
-                                }
-                            })
-                            ->first();
-
-                        $product->bogo_status = $bogo ? true : false;
-
-                         // offer Check
-                        $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($product) {
-                            $query->where('product_id', $product->product_id);
-
-                            if (!empty($product->subcategory_id)) {
-                                $query->orWhere('subcategory_id', $product->subcategory_id);
-                            }
-
-                            $query->orWhere(function ($q) use ($product) {
-                                $q->whereNull('subcategory_id')
-                                ->where('category_id', $product->category_id);
-                            });
-
-                            if (!empty($product->brand_id)) {
-                                $query->orWhere('brand_id', $product->brand_id);
-                            }
-                        })
-                        ->first();
-
-                        if ($offer) {
-                            $product->offer_status = true;
-                            $product->discount_amount = $offer->dis_amount;
-                            $product->offer_type = $offer->offer_type;
-                        } else {
-                            $product->offer_status = false;
-                            $product->discount_amount = 0;
-                            $product->offer_type = null;
-                        }
+                        $deal = Helper::resolveProductDeal($product->product_id, $product->category_id, $product->subcategory_id, $product->brand_id);
+                        $product->bogo_status = $deal['is_bogo'];
+                        $product->offer_status = $deal['is_offer'];
+                        $product->discount_amount = $deal['discount_amount'];
+                        $product->offer_type = $deal['offer_type'];
                     }
         
                     $showing_product_count = 0;
@@ -1413,6 +1139,16 @@ class ProductController extends Controller
 
         // //dd(count($products));
         $productData = $productData->values();
+        foreach ($productData as $product) {
+            $variantPrice = $product->variant_product_price ? $product->variant_product_price->variant_price : null;
+            $deal = Helper::resolveProductDeal($product->id, $product->category_id, $product->subcategory_id, $product->brand_id, $variantPrice);
+            $product->bogo_status = $deal['is_bogo'];
+            $product->offer_status = $deal['is_offer'];
+            $product->discount_amount = $deal['discount_amount'];
+            $product->offer_type = $deal['offer_type'];
+            $product->product_id = $product->id;
+            $product->product_price = $variantPrice;
+        }
         // // dd($productData);
         $showing_product_count = count($productData);
         ///sort by for not change last_id 
@@ -1470,169 +1206,40 @@ class ProductController extends Controller
 
         $today = Carbon::now()->toDateString();
 
-        // Related Product Bogo
-        if($relatedProduct)
-        {
+        // Related Product Deals
+        if ($relatedProduct) {
             foreach ($relatedProduct as $related) {
-                    $bogo = Bogo::where('status', 1)
-                        ->whereDate('start_date', '<=', $today)
-                        ->whereDate('end_date', '>=', $today)
-                        ->where(function ($query) use ($related) {
-                            $query->where('product_id', $related->id)
-                                ->orWhere(function ($q) use ($related) {
-                                    $q->whereNotNull('subcategory_id')
-                                        ->where('subcategory_id', $related->subcategory_id);
-                                })
-                                ->orWhere(function ($q) use ($related) {
-                                    $q->whereNull('subcategory_id')
-                                        ->where('category_id', $related->category_id);
-                                });
-
-                            if (!empty($related->brand_id)) {
-                                $query->orWhere('brand_id', $related->brand_id);
-                            }
-                        })
-                        ->first();
-
-                    $related->bogo_status = $bogo ? true : false; 
-
-
-                    // offer check
-                     $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($related) {
-                    $query->where('product_id', $related->id)
-                        ->orWhere(function ($q) use ($related) {
-                            $q->whereNotNull('subcategory_id')
-                                ->where('subcategory_id', $related->subcategory_id);
-                        })
-                        ->orWhere(function ($q) use ($related) {
-                            $q->whereNull('subcategory_id')
-                                ->where('category_id', $related->category_id);
-                        });
-
-                    if (!empty($related->brand_id)) {
-                        $query->orWhere('brand_id', $related->brand_id);
-                    }
-                })
-                ->first();
-
-                if ($offer) {
-                    $related->offer_status = true;
-                    $related->discount_amount = $offer->dis_amount;
-                    $related->offer_type = $offer->offer_type;
-                } else {
-                    $related->offer_status = false;
-                    $related->discount_amount = 0;
-                    $related->offer_type = null;
-                }
+                $relPrice = $related->get_product_variants->first()->variant_price ?? null;
+                $deal = Helper::resolveProductDeal($related->id, $related->category_id, $related->subcategory_id, $related->brand_id, $relPrice);
+                $related->bogo_status = $deal['is_bogo'];
+                $related->offer_status = $deal['is_offer'];
+                $related->discount_amount = $deal['discount_amount'];
+                $related->offer_type = $deal['offer_type'];
             }
         }
 
-        // Recommended Product Bogo
-        if($recommendedProduct)
-        {
+        // Recommended Product Deals
+        if ($recommendedProduct) {
             foreach ($recommendedProduct as $recommend) {
-                $bogo = Bogo::where('status', 1)
-                    ->whereDate('start_date', '<=', $today)
-                    ->whereDate('end_date', '>=', $today)
-                    ->where(function ($query) use ($recommend) {
-                        $query->where('product_id', $recommend->id)
-                            ->orWhere(function ($q) use ($recommend) {
-                                $q->whereNotNull('subcategory_id')
-                                    ->where('subcategory_id', $recommend->subcategory_id);
-                            })
-                            ->orWhere(function ($q) use ($recommend) {
-                                $q->whereNull('subcategory_id')
-                                    ->where('category_id', $recommend->category_id);
-                            });
-
-                        if (!empty($recommend->brand_id)) {
-                            $query->orWhere('brand_id', $recommend->brand_id);
-                        }
-                    })
-                    ->first();
-
-                $recommend->bogo_status = $bogo ? true : false; 
-
-                // offer check
-                     $offer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->where(function ($query) use ($recommend) {
-                    $query->where('product_id', $recommend->id)
-                        ->orWhere(function ($q) use ($recommend) {
-                            $q->whereNotNull('subcategory_id')
-                                ->where('subcategory_id', $recommend->subcategory_id);
-                        })
-                        ->orWhere(function ($q) use ($recommend) {
-                            $q->whereNull('subcategory_id')
-                                ->where('category_id', $recommend->category_id);
-                        });
-
-                    if (!empty($recommend->brand_id)) {
-                        $query->orWhere('brand_id', $recommend->brand_id);
-                    }
-                })
-                ->first();
-
-                if ($offer) {
-                    $recommend->offer_status = true;
-                    $recommend->discount_amount = $offer->dis_amount;
-                    $recommend->offer_type = $offer->offer_type;
-                } else {
-                    $recommend->offer_status = false;
-                    $recommend->discount_amount = 0;
-                    $recommend->offer_type = null;
-                }
+                $recPrice = $recommend->get_product_variants->first()->variant_price ?? null;
+                $deal = Helper::resolveProductDeal($recommend->id, $recommend->category_id, $recommend->subcategory_id, $recommend->brand_id, $recPrice);
+                $recommend->bogo_status = $deal['is_bogo'];
+                $recommend->offer_status = $deal['is_offer'];
+                $recommend->discount_amount = $deal['discount_amount'];
+                $recommend->offer_type = $deal['offer_type'];
             }
         }
 
-        // Bogo Status Check
-        $bogoStatus=false;
-
-        $bogo = Bogo::where('status', 1)
-            ->whereDate('start_date', '<=', $today)
-            ->whereDate('end_date', '>=', $today)
-            ->where(function ($query) use ($product_info) {
-                $query->where('product_id', $product_info->id)
-                    ->orWhere(function ($q) use ($product_info) {
-                        $q->whereNotNull('subcategory_id')
-                        ->where('subcategory_id', $product_info->subcategory_id);
-                    })
-                    ->orWhere(function ($q) use ($product_info) {
-                        $q->whereNull('subcategory_id')
-                        ->where('category_id', $product_info->category_id);
-                    });
-
-                if (!empty($product_info->brand_id)) {
-                    $query->orWhere('brand_id', $product_info->brand_id);
-                }
-            })
-            ->first();
-
-
-        if ($bogo) {
-            $bogoStatus=true;
-        } 
-
-
-        // offer status check  
-        $offerDetails=[];
-        $offer = Offers::where('status', 1)
-        ->whereDate('expiry_date', '>=', $today)
-        ->where(function ($query) use ($product_info) {
-            $query->where('product_id', $product_info->id)
-                ->orWhere('category_id', $product_info->category_id)
-                ->orWhere('subcategory_id', $product_info->subcategory_id)
-                ->orWhere('brand_id', $product_info->brand_id);
-        })
-        ->first(); 
-
-        if ($offer) {
+        // Main Product Deal (BOGO > Offer, with Priority: Product > Subcat > Cat > Brand)
+        $mainProductPrice = $product_info->get_product_variants[0]->variant_price ?? null;
+        $mainDeal = Helper::resolveProductDeal($product_info->id, $product_info->category_id, $product_info->subcategory_id, $product_info->brand_id, $mainProductPrice);
+        $bogoStatus = $mainDeal['is_bogo'];
+        $offerDetails = [];
+        if ($mainDeal['is_offer']) {
             $offerDetails = [
-                'offer_type' => $offer->offer_type,
-                'discount_amount' => $offer->dis_amount,
-                'offer_status'=> $offer ? true : false
+                'offer_type' => $mainDeal['offer_type'],
+                'discount_amount' => $mainDeal['discount_amount'],
+                'offer_status' => true
             ];
         } 
 
@@ -1671,55 +1278,35 @@ class ProductController extends Controller
             $instock = true;
         }
 
-        // if($varinat_info->variant_discounted_price=='' || $varinat_info->variant_discounted_price==0)
-        // {
-        //     $varinat_disocunt_price = $varinat_info->variant_price ;
-        // }else{
-        //     $varinat_disocunt_price = $varinat_info->variant_discounted_price ;
-        // }
-
-        //   return response()->json(['orignal_price' => $varinat_info->variant_price, 'discounted_price' => $varinat_disocunt_price,'product_stock'=>$instock,'is_in_cart'=>$is_in_cart]);
-
-
         // Updated for offer
         $original_price = $varinat_info->variant_price;
         $discounted_price = $original_price; 
 
-        $today = now()->toDateString();
-        $offer = Offers::where('status', 1)
-        ->whereDate('expiry_date', '>=', $today)
-        ->first();
-
-
-         if ($offer) {
-                $is_offer_applicable = false;
-                $product_info = Product::activeProductsBasedOnRelations()->where('product.id',$product_id)->first();
-
-                // Match the offer to the product
-                if (!empty($offer->product_id) && $offer->product_id == $product_id) {
-                    $is_offer_applicable = true;
-                } elseif (!empty($offer->brand_id) && $offer->brand_id == $product_info->brand_id) {
-                    $is_offer_applicable = true;
-                } elseif (!empty($offer->subcategory_id) && $offer->subcategory_id == $product_info->subcategory_id) {
-                    $is_offer_applicable = true;
-                } elseif (!empty($offer->category_id) && $offer->category_id == $product_info->category_id) {
-                    $is_offer_applicable = true;
-                }   
-
-                if ($is_offer_applicable) {
-                    if ($offer->offer_type === 'flat') {
-                        $discounted_price = max(0, $original_price - intval($offer->discount_amount));
-                    } elseif ($offer->offer_type === 'percentage') {
-                        $discounted_price = max(0, $original_price - ($original_price * intval($offer->discount_amount) / 100));
+        $product_info = Product::activeProductsBasedOnRelations()->where('product.id', $product_id)->first();
+        if ($product_info) {
+            $deal = Helper::resolveProductDeal($product_id, $product_info->category_id, $product_info->subcategory_id, $product_info->brand_id, $original_price);
+            if ($deal['is_offer'] && $deal['offer']) {
+                $offer_type = $deal['offer_type'];
+                $discount_amount = floatval($deal['discount_amount']);
+                if ($offer_type === 'flat') {
+                    if ($original_price > $discount_amount) {
+                        $discounted_price = max(0, $original_price - $discount_amount);
+                    } else {
+                        $discounted_price = $original_price;
                     }
+                } elseif ($offer_type === 'percentage') {
+                    $discounted_price = max(0, $original_price - ($original_price * $discount_amount / 100));
                 }
+            }
         }
 
         return response()->json([
-            'orignal_price' => $original_price,
-            'discounted_price' => $discounted_price,
+            'orignal_price' => Helper::numberFormat($original_price),
+            'discounted_price' => Helper::numberFormat($discounted_price),
             'product_stock' => $instock,
-            'is_in_cart' => $is_in_cart
+            'available_qty' => (int) $varinat_info->available_qty,
+            'is_in_cart' => $is_in_cart,
+            'cart_qty' => !empty($user_cart_count) ? (int)$user_cart_count : 1
         ]);
 
 
@@ -1731,6 +1318,9 @@ class ProductController extends Controller
         // echo "<pre>";print_r($request->toArray());exit();
         $product_id = $request->product_id;
         $user_id = $request->user_id;
+        if (empty($user_id) && auth()->guard('user')->check()) {
+            $user_id = auth()->guard('user')->user()->id;
+        }
         $status = $request->status;
         if ($status==0) {
             // echo "string";
@@ -1749,15 +1339,25 @@ class ProductController extends Controller
                 $fav_product->save();
             }
             
-            // Alert::success('Success',__('backend.product_fav_successfully'));
-        return response()->json(['success' => 'true']);
+            $favCount = DB::table('favorite_product')->where('user_id', $user_id)->where('status', 1)->count();
+            return response()->json([
+                'success' => true,
+                'status' => 1,
+                'count' => $favCount,
+                'message' => __('backend.product_fav_successfully')
+            ]);
         }else{
             // echo "string4";
             $updatepsw = FavoriteProduct::where('user_id', $user_id)->where('product_id',$product_id)->update(array(
                    'status' => 2,
                 ));
-            // Alert::success('Success',__('backend.product_unfav_successfully'));
-        return response()->json(['success' => 'true']);
+            $favCount = DB::table('favorite_product')->where('user_id', $user_id)->where('status', 1)->count();
+            return response()->json([
+                'success' => true,
+                'status' => 0,
+                'count' => $favCount,
+                'message' => __('backend.product_unfav_successfully')
+            ]);
         }
     }        
 
@@ -1775,22 +1375,18 @@ class ProductController extends Controller
         $product_id = base64_decode($request->product_id);
         $variant_id = $request->variantId;   
         $quantity = (int) $request->quantity;
-        $bogo_status = (int) $request->bogo_status;
-        $offer_status = (int) $request->offer_status;
 
-        // Get current Offer
-        $today = Carbon::now()->toDateString();
-        $currentOffer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->first(); 
-        $currentOfferType=null;
-        $currentOfferAmount=null;
-
-        if($currentOffer)
-        {
-             $currentOfferType=$currentOffer->offer_type;
-             $currentOfferAmount=$currentOffer->dis_amount;
+        $variant_check = ProductVariants::find($variant_id);
+        if ($variant_check && $variant_check->available_qty > 0 && $quantity > $variant_check->available_qty) {
+            $quantity = (int) $variant_check->available_qty;
         }
+
+        // Resolve Deal for this product (BOGO > Offer, with Priority: Product > Subcat > Cat > Brand)
+        $deal = Helper::resolveProductDeal($product_id);
+        $bogo_status = $deal['is_bogo'] ? 1 : 0;
+        $offer_status = $deal['is_offer'] ? 1 : 0;
+        $currentOfferType = $deal['offer_type'];
+        $currentOfferAmount = $deal['discount_amount'];
 
         if(Auth::guard('user')->user()==""){
             $get_cart_array = $request->session()->get('cart_info');
@@ -1920,12 +1516,19 @@ class ProductController extends Controller
 
     public function checkProductQty(Request $request){
         $variant_id = $request->variant_id;
-        $currentVal = $request->currentVal;
-        $product_variant = ProductVariants::where('id',$variant_id)->first();
-       // dd($product_variant);
-        if($product_variant->available_qty <=$currentVal){
-            return response()->json(['message' => 'Product variant is now same qty','is_equal'=>'1']);
+        $currentVal = (int) $request->currentVal;
+        $product_variant = ProductVariants::where('id', $variant_id)->first();
+        if ($product_variant && $product_variant->available_qty <= $currentVal) {
+            return response()->json([
+                'message' => 'Only ' . $product_variant->available_qty . ' item(s) available in stock.',
+                'is_equal' => '1',
+                'available_qty' => $product_variant->available_qty
+            ]);
         }
+        return response()->json([
+            'is_equal' => '0',
+            'available_qty' => $product_variant ? $product_variant->available_qty : null
+        ]);
     }
 
     

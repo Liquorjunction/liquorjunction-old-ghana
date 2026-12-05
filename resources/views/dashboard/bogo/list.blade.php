@@ -84,9 +84,10 @@
                             </label>
                         </th>
                         <th>Applicable On</th>
-                        <th>Category/ Subcategory/ Brand/ Product</th>
+                        <th>Applied Item</th>
                         <th style="width: 150px;">Start Date</th>
                         <th style="width: 150px;">End Date</th>
+                        <th id="count">Used</th>
                         <th class="">{{ __('backend.status') }}</th>
                         <th style="width: 200px;" class="">{{ __('backend.options') }}</th>
                     </tr>
@@ -163,10 +164,11 @@
                 $('.loader').css("visibility", "visible");
             },
             success: function (response) {
-                $('.loader').css("visibility", "visible");
+                $('.loader').css("visibility", "hidden");
                 window.location.href = "{{ route('bogo')}}";
             },
             error: function (response) {
+             $('.loader').css("visibility", "hidden");
              alert(response.responseText);
          }
      });
@@ -198,10 +200,20 @@
                 $('.loader').css("visibility", "visible");
             },
             success: function (response) {
-                $('.loader').css("visibility", "visible");
-                window.location.href = "{{ route('bogo')}}";
+                $('.loader').css("visibility", "hidden");
+                if (response.success) {
+                    window.location.href = "{{ route('bogo')}}";
+                } else {
+                    swal({
+                        title: "Cannot Activate",
+                        text: response.msg,
+                        type: "warning",
+                        confirmButtonColor: "#fbb516"
+                    });
+                }
             },
             error: function (response) {
+             $('.loader').css("visibility", "hidden");
              alert(response.responseText);
          }
      });
@@ -230,7 +242,7 @@
                 destroy: true, 
                 columnDefs: [{
                     'bSortable': false,
-                    'aTargets': [0, 4, 5]
+                    'aTargets': [0, 5]
                 }],
                 ajax: {
                     url: action_url,
@@ -265,6 +277,12 @@
                         name: 'enddate',
                     },
                     {
+                        data: 'used',
+                        name: 'used',
+                        orderable: false,
+                        searchable: false
+                    },
+                    {
                         data: 'status',
                         name: 'status',
                         orderable: false,
@@ -276,7 +294,7 @@
                         searchable: false
                     }
                 ],
-                order: ['2', 'DESC']
+                order: [[0, 'DESC']]
             });
         }
 

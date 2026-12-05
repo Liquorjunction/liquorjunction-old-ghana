@@ -12,6 +12,7 @@ use App\Models\MainUser;
 use App\Models\EmailTemplate;
 use App\Models\FavoriteProduct;
 use App\Models\UserAddress;
+use App\Models\UserBillAddress;
 use App\Models\Community;
 use App\Models\Order;
 use App\Models\Cart;
@@ -251,27 +252,22 @@ class CartController extends Controller
 
 
        
-            // Get current Offer
-            $today = Carbon::now()->toDateString();
-            $currentOffer = Offers::where('status', 1)
-                            ->whereDate('expiry_date', '>=', $today)
-                            ->first(); 
-            $currentOfferType=null;
-            $currentOfferAmount=null;
+            /*-- Get product variant details---*/
+            $product_variant_details = DB::table('product')->leftjoin('product_variants', 'product_variants.product_id', '=', 'product.id')->where('product.id', $product_id)->where('product_variants.id', $variant_id)->select('product_variants.*')->first();
+            $varPrice = $product_variant_details->variant_price ?? null;
 
-            if($currentOffer)
-            {
-                $currentOfferType=$currentOffer->offer_type;
-                $currentOfferAmount=$currentOffer->dis_amount;
-            }
+            // Resolve Deal for this product (BOGO > Offer)
+            $deal = \App\Helpers\Helper::resolveProductDeal($product_id, null, null, null, $varPrice);
+            $bogo_status = $deal['is_bogo'] ? 1 : 0;
+            $offer_status = $deal['is_offer'] ? 1 : 0;
+            $currentOfferType = $deal['offer_type'];
+            $currentOfferAmount = $deal['discount_amount'];
 
             $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid,$request->token);            
             if ($response['code'] != 1) {
                 $mainResult   =   $response;
                 return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
             }
-               /*-- Get product variant details---*/
-            $product_variant_details = DB::table('product')->leftjoin('product_variants', 'product_variants.product_id', '=', 'product.id')->where('product.id', $product_id)->where('product_variants.id', $variant_id)->select('product_variants.*')->first();
             
             if (empty($product_variant_details)) {
                 $result['code']     =  strval(0);
@@ -286,6 +282,9 @@ class CartController extends Controller
             
             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
             $user_id = $userData->id;
+
+            // Real-time sync of active offers & deals for all items in the cart
+            \App\Helpers\Helper::syncCartDeals($user_id, $request->uniqid);
 
             // if($product_variant_details->variant_discounted_price !='' && $product_variant_details->variant_discounted_price != 0.00){   
             //     $varint_pro_price = $product_variant_details->variant_discounted_price;
@@ -303,8 +302,9 @@ class CartController extends Controller
             }
 
             if($product_variant_details->available_qty < $quantity){
-                $result['code']     =  strval(1);
-                $result['message']  =  'product_quantity_is_not_availiable';   
+                $result['code']     =  strval(0);
+                $result['message']  =  'product_quantity_is_not_availiable';
+                $result['available_qty'] = $product_variant_details->available_qty;
                 $mainResult   =  $result;
                 return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
             }
@@ -444,19 +444,19 @@ class CartController extends Controller
 
         logger()->info('offer_status: ' . json_encode($offer_status));
 
-        // ✅ Get current Offer
-        $today = Carbon::now()->toDateString();
-        $currentOffer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->first(); 
-
-        $currentOfferType = null;
-        $currentOfferAmount = null;
-
-        if($currentOffer){
-            $currentOfferType = $currentOffer->offer_type;
-            $currentOfferAmount = $currentOffer->dis_amount;
+        $variant_id = $request->product_variant_id ?? $request->variant_id ?? $request->variantId;
+        $varPrice = null;
+        if ($variant_id) {
+            $varObj = ProductVariants::find($variant_id);
+            $varPrice = $varObj ? $varObj->variant_price : null;
         }
+
+        // Resolve Deal for this product (BOGO > Offer)
+        $deal = \App\Helpers\Helper::resolveProductDeal($product_id, null, null, null, $varPrice);
+        $bogo_status = $deal['is_bogo'] ? 1 : 0;
+        $offer_status = $deal['is_offer'] ? 1 : 0;
+        $currentOfferType = $deal['offer_type'];
+        $currentOfferAmount = $deal['discount_amount'];
 
          $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid,$request->token);
          if ($response['code'] != 1) {
@@ -469,13 +469,42 @@ class CartController extends Controller
             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
             $user_id = $userData->id;
 
+            // Real-time sync of active offers & deals for all items in the cart
+            \App\Helpers\Helper::syncCartDeals($user_id, $request->uniqid);
+
             $cartData = DB::table('cart')->where('user_id',$user_id)->where('product_id',$product_id)->where('status',1)->first();
 
             logger()->info('cartData: ' . json_encode($cartData));
 
+            if (empty($cartData)) {
+                $result['code']     =  strval(0);
+                $result['message']  =  'cart_item_not_found';
+                $result['result']   =  [];
+                $mainResult   =   $result;
+                return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
+
             $productData = DB::table('product')->where('id',$product_id)->where('status',1)->first();
 
             $quantity = $cartData->quantity+1;
+
+            /*--- Check stock availability before incrementing ---*/
+            $variant_id = $cartData->product_variant_id ?? null;
+            $product_variant_details = null;
+            if ($variant_id) {
+                $product_variant_details = DB::table('product_variants')->where('id', $variant_id)->first();
+            } else {
+                $product_variant_details = DB::table('product_variants')->where('product_id', $product_id)->first();
+            }
+
+            if ($product_variant_details && $product_variant_details->available_qty !== null && $product_variant_details->available_qty < $quantity) {
+                $result['code']     =  strval(0);
+                $result['message']  =  'product_quantity_is_not_availiable';
+                $result['available_qty'] = $product_variant_details->available_qty;
+                $result['result']   =  [];
+                $mainResult   =   $result;
+                return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
             
             // $offer_price = $quantity*(isset($productData->discount_price) ? $productData->discount_price : '0');
             // $product_price_data = $quantity*(isset($productData->retail_price) ? $productData->retail_price : '0');
@@ -568,19 +597,19 @@ class CartController extends Controller
 
         logger()->info('offer_status: ' . json_encode($offer_status));
 
-        // ✅ Get current Offer
-        $today = Carbon::now()->toDateString();
-        $currentOffer = Offers::where('status', 1)
-                        ->whereDate('expiry_date', '>=', $today)
-                        ->first(); 
-
-        $currentOfferType = null;
-        $currentOfferAmount = null;
-
-        if($currentOffer){
-            $currentOfferType = $currentOffer->offer_type;
-            $currentOfferAmount = $currentOffer->dis_amount;
+        $variant_id = $request->product_variant_id ?? $request->variant_id ?? $request->variantId;
+        $varPrice = null;
+        if ($variant_id) {
+            $varObj = ProductVariants::find($variant_id);
+            $varPrice = $varObj ? $varObj->variant_price : null;
         }
+
+        // Resolve Deal for this product (BOGO > Offer)
+        $deal = \App\Helpers\Helper::resolveProductDeal($product_id, null, null, null, $varPrice);
+        $bogo_status = $deal['is_bogo'] ? 1 : 0;
+        $offer_status = $deal['is_offer'] ? 1 : 0;
+        $currentOfferType = $deal['offer_type'];
+        $currentOfferAmount = $deal['discount_amount'];
 
 
          $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid,$request->token);
@@ -594,7 +623,19 @@ class CartController extends Controller
             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
             $user_id = $userData->id;
 
+            // Real-time sync of active offers & deals for all items in the cart
+            \App\Helpers\Helper::syncCartDeals($user_id, $request->uniqid);
+
             $cartData = DB::table('cart')->where('user_id',$user_id)->where('product_id',$product_id)->where('status',1)->first();
+
+            if (empty($cartData)) {
+                $result['code']     =  strval(0);
+                $result['message']  =  'cart_item_not_found';
+                $result['result']   =  [];
+                $mainResult   =   $result;
+                return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
+
             $productData = DB::table('product')->where('id',$product_id)->where('status',1)->first();
             $quantity = $cartData->quantity-1;
 
@@ -823,6 +864,9 @@ class CartController extends Controller
         {
             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
             $user_id = $userData->id;
+
+            // Real-time sync of active offers & deals for all items in the cart
+            \App\Helpers\Helper::syncCartDeals($user_id, $request->uniqid);
 
             $userAddress = DB::table('user_address')->where('status',1)->where('user_id',$user_id)->where('is_selected_address_id',1)->first();
 
@@ -1066,6 +1110,9 @@ class CartController extends Controller
 
             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
             $user_id = $userData->id;
+
+            // Real-time sync of active offers & deals for all items in the cart
+            \App\Helpers\Helper::syncCartDeals($user_id, $request->uniqid);
             $order_type = 1;
 
             $updatepsw = Cart::where('user_id', $user_id)->update(array(
@@ -1256,6 +1303,9 @@ class CartController extends Controller
         {
             $userData = DB::table('main_users')->where('uniqid',$request->uniqid)->first();
             $user_id = $userData->id;
+
+            // Real-time sync of active offers & deals for all items in the cart
+            \App\Helpers\Helper::syncCartDeals($user_id, $request->uniqid);
             // echo "<pre>";print_r($user_id);exit();
             $address_id = $request->address_id;
 
@@ -1282,6 +1332,56 @@ class CartController extends Controller
                 $mainResult   =   $result;
                 return response ()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
         }
+    }
+
+    public function selectBillAddress(Request $request)
+    {
+        $result = [];
+        $validator = \Validator::make($request->all(), [
+            'uniqid' => 'required',
+            'token' => 'required',
+            'bill_address_id' => 'required',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status_code' => strval(0),
+                'error' => $validator->messages(),
+                'data' => null
+            ], 200);
+        }
+
+        $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid, $request->token);
+        if ($response['code'] != 1) {
+            $mainResult = $response;
+            return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+        }
+
+        $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
+        $user_id = $userData->id;
+        $bill_address_id = $request->bill_address_id;
+
+        $targetAddress = UserBillAddress::where('user_id', $user_id)->where('id', $bill_address_id)->first();
+        if (!$targetAddress) {
+            $result['code'] = strval(0);
+            $result['message'] = 'address_not_found';
+            $result['result'] = [];
+            return response()->json(new \App\Http\Resources\V1\SettingResource($result));
+        }
+
+        UserBillAddress::where('user_id', $user_id)->update(['default' => 0]);
+        $targetAddress->default = 1;
+        $targetAddress->save();
+
+        $result['code'] = strval(1);
+        $result['message'] = 'success';
+        $result['bill_address_id'] = strval($bill_address_id);
+        $result['result'] = [
+            'bill_address_id' => strval($bill_address_id),
+            'is_default' => '1'
+        ];
+
+        return response()->json(new \App\Http\Resources\V1\SettingResource($result));
     }
 
     public function getCartCount(Request $request){
@@ -1355,13 +1455,12 @@ class CartController extends Controller
             ], 200);
         }
 
-        $post = $request->all();
+        $post = true;
         if($post)
         {
-            $longitude = $request->longitude;   
-            $latitude = $request->latitude; 
-            $keywords = $request->keywords;
-            $language = $request->language;
+            $longitude = $request->input('longitude', '');   
+            $latitude = $request->input('latitude', ''); 
+            $keywords = $request->input('keywords', '');
 
             $mainArr = [];
             $result = [];
@@ -1403,11 +1502,7 @@ class CartController extends Controller
                         $store_time = $start_time.' to '.$end_time;
                     }
                     $distance = number_format(@$data->distance,2) ;
-                    if($language==1){
-                        $store_name  = ($data->store_name_fr)?$data->store_name_fr:$data->store_name;
-                    }else{
-                        $store_name  = $data->store_name;
-                    }
+                    $store_name = $data->store_name;
 
                     $contactNumber = '';
                     if($data->phone_code){
@@ -1420,6 +1515,9 @@ class CartController extends Controller
                     $storeArr['store_id'] = strval(@$data->id);
                     $storeArr['store_name'] = strval(@$store_name);
                     $storeArr['store_address'] = strval(@$data->address);
+                    $storeArr['store_email'] = strval(@$data->email ?? '');
+                    $storeArr['latitude'] = strval(@$data->latitude ?? '');
+                    $storeArr['longitude'] = strval(@$data->longitude ?? '');
                     $storeArr['store_distance'] = strval(@$distance);
                     $storeArr['store_business_hours'] = strval(@$store_time);
                     $storeArr['store_contact_number'] = strval(@$contactNumber);

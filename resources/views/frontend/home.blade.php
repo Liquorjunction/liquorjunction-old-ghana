@@ -96,16 +96,51 @@
             padding-top: 50px !important;
         }
     }
+
+    .special-offers-view-all {
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 20px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: #fbb516;
+        background: #242424;
+        border: 1px solid #fbb516;
+        padding: 8px 22px;
+        border-radius: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        text-decoration: none;
+        transition: all 0.3s ease;
+        white-space: nowrap;
+    }
+    .special-offers-view-all:hover {
+        background: #fbb516;
+        color: #242424 !important;
+        border-color: #fbb516;
+    }
+    .special-offers-view-all i {
+        font-size: 12px;
+        transition: transform 0.3s ease;
+    }
+    .special-offers-view-all:hover i {
+        transform: translateX(4px);
+    }
+    @media only screen and (max-width: 575px) {
+        .special-offers-view-all {
+            font-size: 12px;
+            padding: 6px 14px;
+            letter-spacing: 0.5px;
+            gap: 6px;
+        }
+    }
 </style>
 
 
 
 @php
-if(session::get('language')==2){
-    $no_data_found = "Aucune donnée disponible";
-}else{
-    $no_data_found = "No data found";
-}
+$no_data_found = "No data found";
 $user_id = isset(auth()->guard('user')->user()->id) ? auth()->guard('user')->user()->id : '';
 
 @endphp
@@ -121,13 +156,7 @@ $user_id = isset(auth()->guard('user')->user()->id) ? auth()->guard('user')->use
             $banner_description='';
             $image_not_found = '';
             
-            if(session::get('language')==2){                
-                $banner_title = ($banner_result->title_fr)?$banner_result->title_fr:$banner_result->title;
-                $banner_description= ($banner_result->description_fr)?$banner_result->description_fr:$banner_result->description;         
-            }else{               
-                $banner_title = $banner_result->title;
-                $banner_description= $banner_result->description;;  
-            }
+            $banner_title = $banner_result->title; $banner_description = $banner_result->description;
             @endphp
             <div class="swiper-slide">
                 <div class="banner-wrapper">
@@ -149,13 +178,13 @@ $user_id = isset(auth()->guard('user')->user()->id) ? auth()->guard('user')->use
                                         <p>{{@$banner_description}}</p> -->
                                        
                                         @if($banner_result->type ==1 && $banner_result->category_id!="" && $banner_result->subcategory_id!="" )
-                                            <a class="solid-button" href="{{route('productlist',['id'=>Helper::encodeUrl($banner_result->category_id)]);}}?sid={{Helper::encodeUrl($banner_result->subcategory_id)}}">{{@Helper::language('explore_more')}}</a>
+                                            <a class="solid-button" href="{{route('products', ['categories' => Helper::encodeFilterId($banner_result->category_id), 'subcategories' => Helper::encodeFilterId($banner_result->subcategory_id)])}}">{{@Helper::language('explore_more')}}</a>
                                         @elseif($banner_result->type ==1 && $banner_result->category_id!="" )
-                                            <a href="{{route('productlist',['id' => Helper::encodeUrl($banner_result->category_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
+                                            <a href="{{route('products', ['categories' => Helper::encodeFilterId($banner_result->category_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
                                         @elseif($banner_result->type ==2 &&$banner_result->product_id!="")
                                             <a href="{{route('productdetails',['id' => Helper::encodeUrl($banner_result->product_id)])}}" class="solid-button">{{@Helper::language('shop_now')}}</a>
                                         @elseif($banner_result->type ==0 && $banner_result->brand_id!="")
-                                        <a href="{{route('filterbrandlist',['id' => Helper::encodeUrl($banner_result->brand_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
+                                        <a href="{{route('products', ['brands' => Helper::encodeFilterId($banner_result->brand_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
                                         @else
                                             @if(!empty($banner_result->banner_url))
                                                 <a href="{{$banner_result->banner_url}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
@@ -192,14 +221,10 @@ $user_id = isset(auth()->guard('user')->user()->id) ? auth()->guard('user')->use
                 <div class="swiper-wrapper">
                     @foreach ( $categories as $categories_result)
                     @php
-                    if(session::get('language')==2){                    
-                        $category_title = ($categories_result->title_fr)?$categories_result->title_fr:$categories_result->title;                     
-                    }else{
-                        $category_title = $categories_result->title;               
-                    }
+                    $category_title = $categories_result->title;
                     @endphp
                     <div class="swiper-slide">
-                        <a href="{{route('productlist',['id'=>Helper::encodeUrl($categories_result->id)]);}}" class="product-wrapper">
+                        <a href="{{route('products', ['categories' => Helper::encodeFilterId($categories_result->id)])}}" class="product-wrapper">
                             <div class="product-image">
                                 @if (file_exists(public_path() . '/uploads/category/'.$categories_result->imagefile))
                                 <img src="{{ asset('uploads/category/'.$categories_result->imagefile) }}" title="{{Helper::language('image_not_available')}}" alt="{{Helper::language('image_not_available')}}" />
@@ -231,13 +256,7 @@ $user_id = isset(auth()->guard('user')->user()->id) ? auth()->guard('user')->use
 <!-- Free Shipping -->
 @if(!empty($banners_offer))
 @php
-if(session::get('language')==2){
-    $boffer_title = ($banners_offer->title_fr)?$banners_offer->title_fr:$banners_offer->title;
-    $boffer_description= ($banners_offer->description_fr)?$banners_offer->description_fr:$banners_offer->description;
-}else{
-    $boffer_title = $banners_offer->title;
-    $boffer_description= $banners_offer->description;
-}
+$boffer_title = $banners_offer->title; $boffer_description = $banners_offer->description;
 @endphp
 <section class="free-shipping" style="background-image: url('{{ asset('uploads/banners/'.$banners_offer->photo) }}');">
     <!-- <div class="container">
@@ -247,13 +266,13 @@ if(session::get('language')==2){
         <h2 class="m-0" style="color: {{ $banners_offer->text_color }};">{{ $boffer_title }}</h2>
         <span style="color: {{ $banners_offer->text_color }};">{{ $boffer_description }}</span>
         @if($banners_offer->type ==1 && $banners_offer->category_id!="" && $banners_offer->subcategory_id!="" )
-            <a class="solid-button" href="{{route('productlist',['id'=>Helper::encodeUrl($banners_offer->category_id)]);}}?sid={{Helper::encodeUrl($banners_offer->subcategory_id)}}">{{@Helper::language('explore_more')}}</a>
+            <a class="solid-button" href="{{route('products', ['categories' => Helper::encodeFilterId($banners_offer->category_id), 'subcategories' => Helper::encodeFilterId($banners_offer->subcategory_id)])}}">{{@Helper::language('explore_more')}}</a>
         @elseif($banners_offer->type ==1 && $banners_offer->category_id!="" )
-        <a href="{{route('productlist',['id' => Helper::encodeUrl($banners_offer->category_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
+        <a href="{{route('products', ['categories' => Helper::encodeFilterId($banners_offer->category_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
         @elseif($banners_offer->type ==2 &&$banners_offer->product_id!="")
         <a href="{{route('productdetails',['id' => Helper::encodeUrl($banners_offer->product_id)])}}" class="solid-button">{{@Helper::language('order_now')}}</a>
         @elseif($banners_offer->type ==0 && $banners_offer->brand_id!="")
-        <a href="{{route('filterbrandlist',['id' => Helper::encodeUrl($banners_offer->brand_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
+        <a href="{{route('products', ['brands' => Helper::encodeFilterId($banners_offer->brand_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
         @else
             @if(!empty($banners_offer->banner_url))
                 <a href="{{$banners_offer->banner_url}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
@@ -277,15 +296,14 @@ if(session::get('language')==2){
                     @foreach ($offer_product as $key1=>$offer_result )
                     @php
                     $product_title='';
-                    if(session::get('language')==2){
-                        $product_title = ($offer_result->product_name_fr)?$offer_result->product_name_fr:$offer_result->product_name;
-                    }else{
-                        $product_title = $offer_result->product_name;
-                    }
-                    $product_image = $offer_result->get_product_images->first();
-                    $product_variant = $offer_result->get_product_variants->first();
+                    $product_title = $offer_result->product_name;
+                    $product_image = $offer_result->image;
+                    $product_image_name = is_string($product_image) ? $product_image : ($product_image->image ?? '');
+                    $product_variant = $offer_result;
                     $product_unit = Helper::getUnitById($product_variant->variant_uof);
-                    $fav_data = Helper::userFavoriteProduct($offer_result->id);
+                    $product_id = $offer_result->product_id ?? $offer_result->id;
+                    $variant_id = $offer_result->variant_id ?? $product_variant->variant_id ?? $product_variant->id;
+                    $fav_data = Helper::userFavoriteProduct($product_id);
 
 
                     // Cart
@@ -293,8 +311,6 @@ if(session::get('language')==2){
                     $adisplay = 'flex';
                     $is_in_cart = false;
                     $user_id = auth()->guard('user')->id();
-                    $product_id = $offer_result->id;
-                    $variant_id = $product_variant->id;
                     $available_qty = $product_variant->available_qty ?? 0;
 
                     $get_cart_array = Session::get('cart_info');
@@ -326,8 +342,101 @@ if(session::get('language')==2){
                         $adisplay = 'none';
                     }
 
+                    $original_price = $product_variant->variant_price;
+                    $final_price = $original_price;
 
+                    if ($offer_result->offer_status && !$offer_result->bogo_status) {
+                        if ($offer_result->offer_type === 'flat') {
+                            if ($original_price > $offer_result->discount_amount) {
+                                $final_price = max(0, $original_price - $offer_result->discount_amount);
+                            } else {
+                                $final_price = $original_price;
+                            }
+                        } elseif ($offer_result->offer_type === 'percentage') {
+                            $final_price = max(0, $original_price - ($original_price * $offer_result->discount_amount / 100));
+                        }
+                    }
+
+                    $is_21st_product = ($loop->iteration == 21);
                     @endphp
+
+                    @if($is_21st_product)
+                    <div class="swiper-slide">
+                        <div class="bs-box position-relative" style="cursor: pointer;" onclick="window.location.href='{{ route('special') }}'">
+                            <div style="filter: blur(4px); pointer-events: none; user-select: none;">
+                                <div class="bs-image responsive-image">
+                                    @if ($available_qty <= 0)
+                                        <div class="mb-1 mt-1">
+                                            <span style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; display: inline-block;">Out of Stock</span>
+                                        </div>
+                                    @endif
+                                    @if ($offer_result->bogo_status)
+                                        <div class="mb-1 mt-1">
+                                            <span class="bogo" id="bogo">
+                                                {{@Helper::language('bogo')}}
+                                            </span>
+                                        </div>
+                                    @endif
+
+                                    @if ($offer_result->offer_status && !$offer_result->bogo_status && ($offer_result->offer_type !== 'flat' || $original_price > $offer_result->discount_amount))
+                                        <div class="mb-1 mt-1">
+                                            <span class="offer" id="offer">
+                                                @if ($offer_result->offer_type === 'flat')
+                                                    Flat {{ intval($offer_result->discount_amount) }} {{ Helper::Settings('currency_symbol') }} Off
+                                                @elseif ($offer_result->offer_type === 'percentage')
+                                                    {{ intval($offer_result->discount_amount) }}% Off
+                                                @endif
+                                            </span>
+                                        </div>
+                                    @endif
+
+                                    <a href="javascript:void(0);">
+                                        @if (!empty($product_image_name) && file_exists(public_path() . '/uploads/product/'.$product_image_name))					
+                                        <img src="{{ asset('uploads/product/'.$product_image_name) }}" title="{{$product_title}}" />
+                                        @else
+                                        <img src="{{ asset('assets/frontend/images/image-not-avilable.png')}}" title="{{Helper::language('image_not_available')}}" alt="{{Helper::language('image_not_available')}}">
+                                        @endif 
+                                    </a>
+                                </div>
+                                <div class="offers-content">
+                                    <h6>
+                                        <a href="javascript:void(0);" class="heading-six">{{@ucfirst($product_title)?: ''}} </a>
+                                    </h6>
+                                    <span class="text-sm grey-text">{{@$product_variant->variant_size? $product_variant->variant_size.' '.$product_unit :''}}</span>
+
+                                    <div class="price-wrapper">
+                                        @if($final_price < $original_price)
+                                            <span class="sell-price">
+                                                {{ Helper::numberFormat($final_price) }}{{ Helper::Settings('currency_symbol') }}
+                                            </span>
+                                            <span class="original-price">
+                                                {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
+                                            </span>
+                                        @else
+                                            <span class="sell-price">
+                                                {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
+                                            </span>
+                                        @endif
+                                    </div>
+
+                                    @if(!empty($offer_result->average_rating))
+                                    <div class="product-rating">
+                                        <span class="text-sm black-text">{{@$offer_result->average_rating?: ''}}</span>
+                                        <i class="icon-star-fill"></i>
+                                    </div>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); z-index: 5;">
+                                <a href="{{ route('special') }}" class="special-offers-view-all" title="{{ @Helper::language('view_all_label') ?: 'View All' }}">
+                                    <span>{{ @Helper::language('view_all_label') ?: 'VIEW ALL' }}</span>
+                                    <i class="fa-solid fa-arrow-right ms-1"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    @else
                     <div class="swiper-slide">
                         <div class="bs-box">
                             <div class="bs-image responsive-image">
@@ -340,7 +449,7 @@ if(session::get('language')==2){
                                     </div>
                                 @endif
 
-                                @if ($offer_result->offer_status && !$offer_result->bogo_status)
+                                @if ($offer_result->offer_status && !$offer_result->bogo_status && ($offer_result->offer_type !== 'flat' || $original_price > $offer_result->discount_amount))
                                     <div class="mb-1 mt-1">
                                         <span class="offer" id="offer">
                                             @if ($offer_result->offer_type === 'flat')
@@ -352,9 +461,9 @@ if(session::get('language')==2){
                                     </div>
                                 @endif
 
-                                <a href="{{route('productdetails',['id'=>Helper::encodeUrl($offer_result->id)])}}" >
-                                    @if (file_exists(public_path() . '/uploads/product/'.$product_image->image))					
-                                    <img src="{{ asset('uploads/product/'.$product_image->image) }}" title="{{$product_title}}" />
+                                <a href="{{route('productdetails',['id'=>Helper::encodeUrl($product_id)])}}" >
+                                    @if (!empty($product_image_name) && file_exists(public_path() . '/uploads/product/'.$product_image_name))					
+                                    <img src="{{ asset('uploads/product/'.$product_image_name) }}" title="{{$product_title}}" />
                                     @else
                                     <img src="{{ asset('assets/frontend/images/image-not-avilable.png')}}" title="{{Helper::language('image_not_available')}}" alt="{{Helper::language('image_not_available')}}">
                                     @endif 
@@ -362,43 +471,21 @@ if(session::get('language')==2){
                             </div>
                             <div class="offers-content">
                                 <h6>
-                                    <a href="{{route('productdetails',['id'=>Helper::encodeUrl($offer_result->id)])}}" class="heading-six">{{@ucfirst($product_title)?: ''}} </a>
+                                    <a href="{{route('productdetails',['id'=>Helper::encodeUrl($product_id)])}}" class="heading-six">{{@ucfirst($product_title)?: ''}} </a>
                                 </h6>
                                 <span class="text-sm grey-text">{{@$product_variant->variant_size? $product_variant->variant_size.' '.$product_unit :''}}</span>
-                                {{-- <div class="price-wrapper">
-                                    @if($product_variant->variant_discounted_price=='' || $product_variant->variant_discounted_price==0)
-                                        <span class="sell-price"> {{@$product_variant->variant_price? $product_variant->variant_price.Helper::Settings( 'currency_symbol') :''}}</span>                                        
-                                    @else
-                                        <span class="sell-price"> {{@$product_variant->variant_discounted_price?    $product_variant->variant_discounted_price.Helper::Settings( 'currency_symbol') :''}}</span>
-                                        <span class="original-price">{{@$product_variant->variant_price? $product_variant->variant_price.Helper::Settings( 'currency_symbol') :''}}</span>
-                                       
-                                    @endif
-                                </div> --}}
 
                                 <div class="price-wrapper">
-                                    @php
-                                        $original_price = $product_variant->variant_price;
-                                        $final_price = $original_price;
-
-                                        if ($offer_result->offer_status && !$offer_result->bogo_status) {
-                                            if ($offer_result->offer_type === 'flat') {
-                                                $final_price = max(0, $original_price - $offer_result->discount_amount);
-                                            } elseif ($offer_result->offer_type === 'percentage') {
-                                                $final_price = max(0, $original_price - ($original_price * $offer_result->discount_amount / 100));
-                                            }
-                                        }
-                                    @endphp
-
                                     @if($final_price < $original_price)
                                         <span class="sell-price">
-                                            {{ $final_price }}{{ Helper::Settings('currency_symbol') }}
+                                            {{ Helper::numberFormat($final_price) }}{{ Helper::Settings('currency_symbol') }}
                                         </span>
                                         <span class="original-price">
-                                            {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                            {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                         </span>
                                     @else
                                         <span class="sell-price">
-                                            {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                            {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                         </span>
                                     @endif
                                 </div>
@@ -409,16 +496,18 @@ if(session::get('language')==2){
                                     <i class="icon-star-fill"></i>
                                 </div>
                                 @endif
-                                {{-- <a title="{{Helper::language('add_to_cart')}}" href="{{ route('productdetails', ['id' => Helper::encodeUrl($offer_result->id)]) }}" class="add-bucket"><i class="icon-bucket"></i></a> --}}
 
                                 @if ($available_qty>0)
                                     <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}" data-bogo_status="{{ $offer_result->bogo_status}}" data-offer_status="{{ $offer_result->offer_status}}"  class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                @else
+                                    <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                 @endif
                             </div>
-                            <input class="fav-icon checked_box" type="checkbox" id="fav-item1{{$key1}}" value="{{ (isset($fav_data) && $fav_data != false) ? '1' : "0" }}" {{ (isset($fav_data) && $fav_data != false) ? 'checked' : "" }} onclick="return productFavTest({{$offer_result->id}},{{ (isset($fav_data) && $fav_data != false) ? '1' : "0" }})" />
+                            <input class="fav-icon checked_box" type="checkbox" id="fav-item1{{$key1}}" value="{{ (isset($fav_data) && $fav_data != false) ? '1' : "0" }}" {{ (isset($fav_data) && $fav_data != false) ? 'checked' : "" }} onclick="return productFavTest({{$product_id}},{{ (isset($fav_data) && $fav_data != false) ? '1' : "0" }})" />
                                 <label class="fav-button" title="{{Helper::language('add_to_favourite')}}" for="fav-item1{{$key1}}"></label>
                         </div>
                     </div>
+                    @endif
                     @endforeach
                 </div>
             </div>
@@ -451,13 +540,7 @@ if(session::get('language')==2){
                     $banner_title='';
                     $banner_description='';
                     $image_not_found = '';
-                    if(session::get('language')==1){
-                    $banner_title = $highlight_result->title;
-                    $banner_description= $highlight_result->description;
-                    }else{
-                    $banner_title = ($highlight_result->title_fr)?$highlight_result->title_fr:$highlight_result->title;
-                    $banner_description= ($highlight_result->description_fr)?$highlight_result->description_fr:$highlight_result->description;
-                    }
+                    $banner_title = $highlight_result->title; $banner_description = $highlight_result->description;
                     @endphp
                     <div class="swiper-slide custom-sizing">
                         <div class="our-highlights-box">
@@ -478,13 +561,13 @@ if(session::get('language')==2){
                                 //  dd($highlight_result->category_id );
                                 ?>
                                 @if($highlight_result->type ==1 && $highlight_result->category_id!="" && $highlight_result->subcategory_id!="" )
-                                <a class="solid-button" href="{{route('productlist',['id'=>Helper::encodeUrl($highlight_result->category_id)]);}}?sid={{Helper::encodeUrl($highlight_result->subcategory_id)}}">{{@Helper::language('explore_more')}}</a>
+                                <a class="solid-button" href="{{route('products', ['categories' => Helper::encodeFilterId($highlight_result->category_id), 'subcategories' => Helper::encodeFilterId($highlight_result->subcategory_id)])}}">{{@Helper::language('explore_more')}}</a>
                                 @elseif($highlight_result->type ==1 && $highlight_result->category_id!="" )
-                                <a href="{{route('productlist',['id' => Helper::encodeUrl($highlight_result->category_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
+                                <a href="{{route('products', ['categories' => Helper::encodeFilterId($highlight_result->category_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
                                 @elseif($highlight_result->type ==2 &&$highlight_result->product_id!="")
                                 <a href="{{route('productdetails',['id' => Helper::encodeUrl($highlight_result->product_id)])}}" class="solid-button">{{@Helper::language('order_now')}}</a>
                                 @elseif($highlight_result->type ==0 && $highlight_result->brand_id!="")
-                                <a href="{{route('filterbrandlist',['id' => Helper::encodeUrl($highlight_result->brand_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
+                                <a href="{{route('products', ['brands' => Helper::encodeFilterId($highlight_result->brand_id)])}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
                                 @else
                                 <a href="{{$highlight_result->banner_url}}" class="solid-button">{{@Helper::language('explore_more')}}</a>
                                 @endif
@@ -520,12 +603,9 @@ if(session::get('language')==2){
                     @foreach ($best_seller_product as $key2=>$best_result )
                     @php
                     $product_title='';
-                    if(session::get('language')==2){                        
-                        $product_title = ($best_result->product_name_fr)?$best_result->product_name_fr:$best_result->product_name;
-                    }else{
-                        $product_title = $best_result->product_name;
-                    }
+                    $product_title = $best_result->product_name;
                     $product_image = $best_result->get_product_images->first();
+                    $best_product_image_name = $product_image ? (is_string($product_image) ? $product_image : ($product_image->image ?? '')) : '';
                     $product_variant = $best_result->get_product_variants->first();
                     $product_unit = Helper::getUnitById($product_variant->variant_uof);
                     
@@ -583,7 +663,7 @@ if(session::get('language')==2){
                                     </div>
                                 @endif
 
-                                @if ($best_result->offer_status && !$best_result->bogo_status)
+                                @if ($best_result->offer_status && !$best_result->bogo_status && ($best_result->offer_type !== 'flat' || $original_price > $best_result->discount_amount))
                                     <div class="mb-1 mt-1">
                                         <span class="offer" id="offer">
                                             @if ($best_result->offer_type === 'flat')
@@ -596,8 +676,8 @@ if(session::get('language')==2){
                                 @endif
 
                                 <a href="{{route('productdetails',['id'=>Helper::encodeUrl($best_result->id)])}}" >
-                                    @if (file_exists(public_path() . '/uploads/product/'.$product_image->image))					
-                                        <img src="{{ asset('uploads/product/'.$product_image->image) }}" title="{{$product_title}}" />
+                                    @if (!empty($best_product_image_name) && file_exists(public_path() . '/uploads/product/'.$best_product_image_name))					
+                                        <img src="{{ asset('uploads/product/'.$best_product_image_name) }}" title="{{$product_title}}" />
                                     @else
                                         <img src="{{ asset('assets/frontend/images/image-not-avilable.png')}}" title="{{Helper::language('image_not_available')}}" alt="{{Helper::language('image_not_available')}}">
                                     @endif 
@@ -623,7 +703,11 @@ if(session::get('language')==2){
 
                                             if ($best_result->offer_status && !$best_result->bogo_status) {
                                                 if ($best_result->offer_type === 'flat') {
-                                                    $final_price = max(0, $original_price - $best_result->discount_amount);
+                                                    if ($original_price > $best_result->discount_amount) {
+                                                        $final_price = max(0, $original_price - $best_result->discount_amount);
+                                                    } else {
+                                                        $final_price = $original_price;
+                                                    }
                                                 } elseif ($best_result->offer_type === 'percentage') {
                                                     $final_price = max(0, $original_price - ($original_price * $best_result->discount_amount / 100));
                                                 }
@@ -632,14 +716,14 @@ if(session::get('language')==2){
 
                                         @if($final_price < $original_price)
                                             <span class="sell-price">
-                                                {{ $final_price }}{{ Helper::Settings('currency_symbol') }}
+                                                {{ Helper::numberFormat($final_price) }}{{ Helper::Settings('currency_symbol') }}
                                             </span>
                                             <span class="original-price">
-                                                {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                                {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                             </span>
                                         @else
                                             <span class="sell-price">
-                                                {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                                {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                             </span>
                                         @endif
                                 </div>
@@ -656,6 +740,8 @@ if(session::get('language')==2){
 
                                 @if ($available_qty>0)
                                     <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}" data-bogo_status="{{ $best_result->bogo_status}}" data-offer_status="{{ $best_result->offer_status}}" class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                @else
+                                    <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                 @endif
 
                                 </div>
@@ -692,11 +778,7 @@ if(session::get('language')==2){
                 @foreach ($blogs as $blogs_result )
                 @php
                 $blog_title='';
-                if(session::get('language')==2){                    
-                    $blog_title = ($blogs_result->title_fr)?$blogs_result->title_fr:$blogs_result->title;
-                }else{
-                    $blog_title = $blogs_result->title;
-                }
+                $blog_title = $blogs_result->title;
                 @endphp
                 <div class="col-md-4 col-sm-6 blog-col">
                     <div class="blog-box">
@@ -744,51 +826,11 @@ if(session::get('language')==2){
 
 <script>
     function productFavTest(product_id, status) {
-        // alert('')
-        var status = status;
-        var user_id = $("#user_id").val();
-        // alert(user_id);
-        if (user_id) {
-            // alert('ttt')
-            action_url = "{{ route('productfav') }}";
-        } else {
-            // alert('ttt25')
-            var url = "{{route('websitelogin')}}";
-            window.location.href = url;
-
+        if (typeof toggleProductFav === 'function') {
+            return toggleProductFav(product_id, status);
         }
-        var csrf = "{{ csrf_token() }}";
-        $.ajax({
-            url: action_url,
-            data: {
-                'user_id': user_id,
-                'product_id': product_id,
-                'status': status
-            },
-            headers: {
-                'X-CSRF-TOKEN': csrf
-            },
-            type: "POST",
-
-            beforeSend: function() {
-                $(".loader").fadeIn();
-                $('.loader').css("visibility", "visible");
-            },
-            success: function(response) {
-                $('.loader').css("visibility", "visible");
-                // return false;
-                if(user_id != ''){
-                    location.reload();
-                }else{
-                    location.href="{{route('websitelogin')}}";
-                }
-                },
-                error:function(){
-                    
-            }
-        });
-
     }
+
 </script>
 
 

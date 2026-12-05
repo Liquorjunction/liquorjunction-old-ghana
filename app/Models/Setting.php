@@ -10,7 +10,6 @@ class Setting extends Model
     protected $table = 'settings';
 
     protected $fillable = [
-        'language_id', 
         'email', 
         'website_logo', 
         'phone', 
@@ -18,6 +17,7 @@ class Setting extends Model
         'fax',
         'delivery_fee',
         'delivery_amount',
+        'guest_daily_order_limit',
         'currency_symbol',
         'timezone',
         'android_version',
@@ -47,8 +47,18 @@ class Setting extends Model
         'site_maintenance_at',
     ];
 
-    public function SettingLanguage()
+    public function getNocaptchaStatusAttribute($value)
     {
-      return $this->hasOne('App\Models\Language','id','language_id');
+        return $value !== null ? $value : (int) env('RECAPTCHA_STATUS', 1);
+    }
+
+    public function getNocaptchaSitekeyAttribute($value)
+    {
+        return $value !== null ? $value : env('RECAPTCHA_SITE_KEY', env('NOCAPTCHA_SITEKEY', ''));
+    }
+
+    public function getNocaptchaSecretAttribute($value)
+    {
+        return $value !== null ? $value : env('RECAPTCHA_SECRET_KEY', env('NOCAPTCHA_SECRET', ''));
     }
 }

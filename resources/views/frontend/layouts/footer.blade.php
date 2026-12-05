@@ -138,6 +138,7 @@
     </a>
     <!-- Floating Cart Icon -->
     @include('frontend.partials.floating-cart')
+    @include('frontend.partials.recaptcha')
     <!-- End Footer -->
 
 
@@ -251,6 +252,210 @@
     });
 
     //jq loader
+
+    // Sitewide Input Restrictions & Phone Code Formatter
+    $(document).ready(function() {
+        // 1. Phone Code Dropdown: strip "(GH)" etc. so only "+233" is displayed
+        function cleanSitewidePhoneCodeOptions() {
+            $('select[name="phonecode"], select[name="phone_code"], select[name="bill_phonecode"], #modal_phonecode, select.numbers').find('option').each(function() {
+                var t = $(this).text().trim();
+                var m = t.match(/\+?\d+/);
+                if (m) {
+                    var cleanCode = '+' + m[0].replace('+', '');
+                    if (t !== cleanCode) {
+                        $(this).text(cleanCode);
+                    }
+                }
+            });
+        }
+        cleanSitewidePhoneCodeOptions();
+        $(document).ajaxComplete(function() {
+            cleanSitewidePhoneCodeOptions();
+        });
+
+        // 2. Name inputs: only letters (A-Z, a-z) and spaces allowed
+        $(document).on('keypress', '#modal_name, input[name="name"], input[name="bill_name"], #name, #bill_name', function(e) {
+            if (e.which === 0 || e.which === 8 || e.which === 9 || e.which === 13 || e.which === 27) return true;
+            var char = String.fromCharCode(e.which);
+            if (!/^[a-zA-Z\s]$/.test(char)) {
+                e.preventDefault();
+                return false;
+            }
+        });
+        $(document).on('input paste', '#modal_name, input[name="name"], input[name="bill_name"], #name, #bill_name', function() {
+            var $el = $(this);
+            setTimeout(function() {
+                var val = $el.val();
+                var clean = val.replace(/[^a-zA-Z\s]/g, '');
+                if (val !== clean) {
+                    $el.val(clean);
+                }
+            }, 0);
+        });
+
+        // 3. Mobile / Phone inputs: only digits (0-9) allowed
+        $(document).on('keypress', '#modal_phone, input[type="tel"], input[name="phone"], input[name="bill_phone"], input[name="phone_number"], input[name="mobile"], #phone, #bill_phone, .phone-number input', function(e) {
+            if (e.which === 0 || e.which === 8 || e.which === 9 || e.which === 13 || e.which === 27) return true;
+            var char = String.fromCharCode(e.which);
+            if (!/^[0-9]$/.test(char)) {
+                e.preventDefault();
+                return false;
+            }
+        });
+        $(document).on('input paste', '#modal_phone, input[type="tel"], input[name="phone"], input[name="bill_phone"], input[name="phone_number"], input[name="mobile"], #phone, #bill_phone, .phone-number input', function() {
+            var $el = $(this);
+            setTimeout(function() {
+                var val = $el.val();
+                var clean = val.replace(/[^0-9]/g, '');
+                if (val !== clean) {
+                    $el.val(clean);
+                }
+            }, 0);
+        });
+
+        // 4. Zip code inputs: only uppercase characters (A-Z, 0-9) allowed
+        $(document).on('keypress', '#modal_zip_code, input[name="zip_code"], input[name="bill_zip_code"], #zip_code, #bill_zip_code', function(e) {
+            if (e.which === 0 || e.which === 8 || e.which === 9 || e.which === 13 || e.which === 27) return true;
+            var char = String.fromCharCode(e.which);
+            if (!/^[a-zA-Z0-9]$/.test(char)) {
+                e.preventDefault();
+                return false;
+            }
+        });
+        $(document).on('input paste', '#modal_zip_code, input[name="zip_code"], input[name="bill_zip_code"], #zip_code, #bill_zip_code', function() {
+            var $el = $(this);
+            setTimeout(function() {
+                var val = $el.val();
+                var clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                if (val !== clean) {
+                    $el.val(clean);
+                }
+            }, 0);
+        });
+    });
+
+    // Global Favorite Toggle without page refresh
+    function toggleProductFav(product_id, status, targetEl) {
+        var user_id = $("#user_id").val();
+        if (!user_id) {
+            window.location.href = "{{ route('websitelogin') }}";
+            return false;
+        }
+
+        var $target = targetEl ? $(targetEl) : null;
+        if ($target && $target.is('label') && $target.attr('for')) {
+            $target = $('#' + $target.attr('for'));
+        }
+        if (!$target || !$target.length) {
+            if (window.event && window.event.target) {
+                var $evtTarget = $(window.event.target);
+                if ($evtTarget.is('label') && $evtTarget.attr('for')) {
+                    $target = $('#' + $evtTarget.attr('for'));
+                } else if ($evtTarget.is('input[type="checkbox"]')) {
+                    $target = $evtTarget;
+                }
+            }
+        }
+
+        var $allCheckboxes = $('input[type="checkbox"]').filter(function() {
+            var oc = $(this).attr('onclick') || '';
+            return oc.indexOf('productFav(' + product_id + ',') !== -1 ||
+                   oc.indexOf('productFavTest(' + product_id + ',') !== -1 ||
+                   oc.indexOf('productFav(' + product_id + ')') !== -1;
+        });
+        if ($target && $target.length) {
+            $allCheckboxes = $allCheckboxes.add($target);
+        }
+
+        var sendStatus = status;
+        if ($target && $target.length) {
+            if ($target.data('fav-status') !== undefined) {
+                sendStatus = $target.data('fav-status');
+            } else if ($target.attr('value') !== undefined) {
+                sendStatus = $target.val();
+            }
+        }
+
+        $.ajax({
+            url: "{{ route('productfav') }}",
+            type: "POST",
+            data: {
+                'user_id': user_id,
+                'product_id': product_id,
+                'status': sendStatus
+            },
+            headers: {
+                'X-CSRF-TOKEN': "{{ csrf_token() }}"
+            },
+            beforeSend: function() {
+                $(".loader").fadeIn();
+                $('.loader').css("visibility", "visible");
+            },
+            success: function(response) {
+                $(".loader").fadeOut();
+                $('.loader').css("visibility", "hidden");
+
+                if (response && response.success) {
+                    var newStatus = (response.status !== undefined) ? response.status : (sendStatus == 0 ? 1 : 0);
+                    var count = response.count;
+
+                    // 1. Update Header Counter
+                    var $favBadge = $('.fav_list .favorite-no');
+                    if ($favBadge.length) {
+                        $favBadge.text(count);
+                        if (count > 0) {
+                            $favBadge.show();
+                        } else {
+                            $favBadge.hide();
+                        }
+                    }
+
+                    // 2. Update Header Heart Icon
+                    if (count > 0) {
+                        $('#icon_wishlist .wishlist-filled').show();
+                        $('#icon_wishlist .wishlist-outlined').hide();
+                    } else {
+                        $('#icon_wishlist .wishlist-filled').hide();
+                        $('#icon_wishlist .wishlist-outlined').show();
+                    }
+
+                    // 3. Update Checkboxes for this product
+                    $allCheckboxes.each(function() {
+                        var $cb = $(this);
+                        $cb.prop('checked', newStatus == 1);
+                        $cb.val(newStatus);
+                        $cb.data('fav-status', newStatus);
+                        var oc = $cb.attr('onclick') || '';
+                        if (oc.indexOf('productFavTest') !== -1) {
+                            $cb.attr('onclick', 'return productFavTest(' + product_id + ',' + newStatus + ', this)');
+                        } else {
+                            $cb.attr('onclick', 'return productFav(' + product_id + ',' + newStatus + ', this)');
+                        }
+
+                        // Also update associated label onclicks to prevent jump and keep status in sync
+                        var cbId = $cb.attr('id');
+                        if (cbId) {
+                            $('label[for="' + cbId + '"]').each(function() {
+                                var $lbl = $(this);
+                                var loc = $lbl.attr('onclick') || '';
+                                if (loc.indexOf('productFav') !== -1) {
+                                    $lbl.attr('onclick', 'event.preventDefault(); return productFav(' + product_id + ',' + newStatus + ', this);');
+                                }
+                            });
+                        }
+                    });
+                }
+            },
+            error: function() {
+                $(".loader").fadeOut();
+                $('.loader').css("visibility", "hidden");
+            }
+        });
+        return false;
+    }
+    window.toggleProductFav = toggleProductFav;
+    window.productFav = toggleProductFav;
+    window.productFavTest = toggleProductFav;
 
 </script>
 @endpush

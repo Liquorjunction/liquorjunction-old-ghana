@@ -16,6 +16,8 @@ use App\Models\EmailTemplate;
 use App\Models\UserAddress;
 use App\Models\UserBillAddress;
 use App\Models\ProductVariants;
+use App\Models\GuestUser;
+use App\Services\GuestUserService;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Mail;
@@ -63,6 +65,58 @@ class UserController extends Controller
     public function generateToken()
     {
         return md5(rand(1, 10) . microtime());
+    }
+
+    /**
+     * Check whether an email or phone number is already registered to an existing real user account.
+     * Endpoint: POST or GET /api/v1/check-existing-user
+     */
+    public function checkExistingUser(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'email' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'code' => strval(0),
+                'message' => 'Validation error',
+                'error' => $validator->messages(),
+                'result' => null
+            ], 200);
+        }
+
+        $email = $request->input('email');
+        $phone = $request->input('phone');
+
+        // Optional fallback: single 'value' parameter (can be email or phone)
+        if (empty($email) && empty($phone) && $request->has('value')) {
+            $val = trim($request->input('value'));
+            if (filter_var($val, FILTER_VALIDATE_EMAIL)) {
+                $email = $val;
+            } else {
+                $phone = $val;
+            }
+        }
+
+        if (empty($email) && empty($phone)) {
+            return response()->json([
+                'code' => strval(0),
+                'message' => 'Please provide email or phone number to check',
+                'result' => null
+            ], 200);
+        }
+
+        $guestService = app(GuestUserService::class);
+        $check = $guestService->checkExistingUser($email, $phone);
+
+        return response()->json([
+            'code' => strval(1),
+            'success' => 'true',
+            'message' => 'success',
+            'result' => $check
+        ], 200);
     }
 
     public function register(Request $request)
@@ -139,216 +193,100 @@ class UserController extends Controller
         }
 
         // User existence check
-        $userExist = null;
-        $guestContact = null;
         if ($isGuest) {
-            $guestContact = $this->parseGuestCheckoutContact($request->email, $request->phone_code);
-            logger()->info('API guest checkout contact parsed', [
-                'kind' => $guestContact['kind'],
-                'last4' => $guestContact['last4'],
-                'variant_count' => count($guestContact['phones']),
-            ]);
-
-            if ($guestContact['kind'] === 'invalid') {
-                logger()->warning('API guest checkout rejected invalid contact', [
-                    'last4' => $guestContact['last4'],
-                ]);
-                return response()->json([
-                    'email' => ['Enter a valid email or phone number.'],
-                ], 422);
+            $value = trim($request->email ?? '');
+            $email = null;
+            $phone = null;
+            if (filter_var($value, FILTER_VALIDATE_EMAIL)) {
+                $email = strtolower($value);
+            } elseif (preg_match('/^[0-9]{8,15}$/', $value)) {
+                $phone = $value;
+            }
+            if (!empty($request->phone)) {
+                $phone = trim($request->phone);
             }
 
-            if ($guestContact['kind'] === 'email') {
-                $userExist = MainUser::where('email', $guestContact['email'])
-                    ->orderBy('is_guest_user', 'asc')
-                    ->orderBy('id', 'asc')
-                    ->first();
-            } else {
-                $userExist = MainUser::whereIn('phone', $guestContact['phones'])
-                    ->orderBy('is_guest_user', 'asc')
-                    ->orderBy('id', 'asc')
-                    ->first();
-            }
-
-            logger()->info('API guest checkout lookup', [
-                'kind' => $guestContact['kind'],
-                'last4' => $guestContact['last4'],
-                'matched_user_id' => $userExist->id ?? null,
-                'matched_is_guest' => isset($userExist) ? $userExist->is_guest_user : null,
-                'branch' => $userExist
-                    ? ($userExist->is_guest_user == 1 ? 'existing_guest' : 'already_registered')
-                    : 'new_guest',
-            ]);
-        } else {
-            $userExist = MainUser::where(function ($query) use ($request) {
-                if ($request->email) {
-                    $query->where('email', $request->email);
+            // Check if email or phone is already registered as an active real user
+            $registeredUser = MainUser::where(function ($query) use ($email, $phone) {
+                if ($email) {
+                    $query->where('email', $email);
                 }
-                if ($request->phone) {
-                    $query->orWhere('phone', $request->phone);
+                if ($phone) {
+                    $query->orWhere('phone', $phone);
                 }
-            })->first();
-        }
+            })->where('status', '!=', '2')->where('is_otp_verify', 1)->where('is_guest_user', '0')->first();
 
-        if ($userExist) {
-            if ($userExist->is_guest_user == 1) {
-                    $productVariants = json_decode($request->product_variants, true);
-            if (!empty($productVariants)) {
-
-                foreach ($productVariants as $productId => $variants) {
-                    foreach ($variants as $variantId => $qty) {
-
-                        $variant = ProductVariants::find($variantId);
-                        if (!$variant) continue;
- 
-                        $price = $variant->variant_discounted_price ?: $variant->variant_price;
-
-                        Cart::updateOrCreate(
-                            [
-                                'user_id' => $userExist->id,
-                                'product_id' => $productId,
-                                'product_variant_id' => $variantId,
-                            ],
-                            [
-                                'quantity' => $qty,
-                                'product_price' => $variant->variant_price,
-                                'offer_price' => $variant->variant_discounted_price,
-                                'total_price' => $price * $qty,
-                                'status' => 1,
-                                'order_type' => 1,
-                            ]
-                        );
-                    }
-                }
-            }
-                Helper::afterLoginAddUserCartItemData();
-                // Already verified → direct login
-                if ($isGuest && $userExist->is_otp_verify == 1) {
-                    $response = [
-                        'otp' => '',
-                        'otp_expire_time' => '',
-                        'uniqid' => strval(@$userExist->uniqid ?: ''),
-                        'remember_token' => strval(@$userExist->remember_token ?: '')
-                    ];
-                    return response()->json([
-                        'success' => 'true',
-                        'guest_otp' => true,
-                        'result' => $response,
-                        'redirect' => 'checkout',
-                    ]);
-                }
-                // Not verified → resend OTP
-                $userExist->otp = $otp;
-                $userExist->otp_expire_time = $otp_expire_time;
-                $userExist->save();
-                $logo = \Config::get('app.url') . 'public/assets/dashboard/images/liquor.png';
-                $url_link = \URL::to("/");
-                try {
-                    $this->attachment_otp_email($userExist->email, $otp, $userExist->first_name, $logo, $url_link);
-                } catch (\Exception $e) {}
-                $response = [
-                    'otp' => strval(@$userExist->otp ?: ''),
-                    'otp_expire_time' => strval(@$userExist->otp_expire_time ?: ''),
-                    'uniqid' => strval(@$userExist->uniqid ?: ''),
-                    'remember_token' => strval(@$userExist->remember_token ?: '')
-                ];
-                Helper::afterLoginAddUserCartItemData();
-                return response()->json([
-                    'success' => 'true',
-                    'guest_otp' => true,
-                    'result' => $response,
-                    'redirect' => 'checkout',
-                ]);
-            } else {
-                // For non-guest or non-guest-user, show already exists error as before
+            if ($registeredUser) {
                 $errors = [];
-                if ($isGuest) {
-                    if ($guestContact && $guestContact['kind'] === 'email' && $userExist->email === $guestContact['email']) {
-                        $errors['email'] = ['The email address is already registered.'];
-                    } else {
-                        $errors['email'] = ['The phone number is already registered.'];
-                    }
-                    logger()->info('API guest checkout blocked registered account', [
-                        'kind' => $guestContact['kind'] ?? null,
-                        'last4' => $guestContact['last4'] ?? '',
-                        'matched_user_id' => $userExist->id,
-                    ]);
-                } else {
-                    if ($userExist->email === $request->email) {
-                        $errors['email'] = ['The email address is already registered.'];
-                    }
-                    if ($userExist->phone === $request->phone) {
-                        $errors['phone'] = ['The phone number is already registered.'];
-                    }
+                if ($email && $registeredUser->email === $email) {
+                    $errors['email'] = ['The email address is already registered.'];
+                }
+                if ($phone && $registeredUser->phone === $phone) {
+                    $errors['phone'] = ['The phone number is already registered.'];
                 }
                 return response()->json($errors, 422);
             }
-        } else if ($isGuest) {
-            Helper::afterLoginAddUserCartItemData();
-            // New guest user: direct login, no OTP validation required
-            $user = new MainUser;
-            $uniqid = uniqid();
-            $user->uniqid = $uniqid;
-            $user->label_type = 1;
-            $user->first_name = $request->name ?? '';
-            $user->last_name  = $request->last_name ?? '';
-            $isPhoneGuest = $guestContact && $guestContact['kind'] === 'phone';
-            $user->email = ($guestContact && $guestContact['kind'] === 'email') ? $guestContact['email'] : ($isPhoneGuest ? '' : null);
-            $user->phone = $isPhoneGuest ? $guestContact['store_phone'] : null;
-            if ($isPhoneGuest) {
-                $user->password = '';
-            }
-            $user->age = $request->age ?? '';
-            $user->phone_code = $request->phone_code ?: (($guestContact['store_code'] ?? '') ?: '');
-            $user->otp = null;
-            $user->otp_expire_time = null;
-            $user->is_otp_verify = 1; // Mark as verified
-            $user->user_type = 1;
-            $user->status = 1; // Mark as active
-            $user->is_guest_user = 1;
-            $user->is_verify_user = 1;
-            $user->remember_token = $token;
-            $user->save();
-            logger()->info('API guest checkout created guest', [
-                'user_id' => $user->id,
-                'kind' => $guestContact['kind'] ?? null,
-                'last4' => $guestContact['last4'] ?? '',
+
+            // Create or update in guest_users table ONLY (NO main_users row)
+            $guestService = app(GuestUserService::class);
+            $guestUser = $guestService->createOrUpdateGuest([
+                'name'  => $request->name ?? ($request->firstname ? ($request->firstname . ' ' . ($request->lastname ?? '')) : 'Guest User'),
+                'email' => $email,
+                'phone' => $phone,
             ]);
-            Helper::afterLoginAddUserCartItemData();
+
+            $guestUniqid = 'GUEST_' . $guestUser->id;
+            $guestToken = $guestUser->token ?: Str::random(40);
+            if (empty($guestUser->token)) {
+                $guestUser->token = $guestToken;
+                $guestUser->save();
+            }
+
+            // Store cart items for this guest session using uniqid in cart table
             $productVariants = json_decode($request->product_variants, true);
             if (!empty($productVariants)) {
+                Cart::where('uniqid', $guestUniqid)->delete();
 
                 foreach ($productVariants as $productId => $variants) {
                     foreach ($variants as $variantId => $qty) {
-
                         $variant = ProductVariants::find($variantId);
                         if (!$variant) continue;
 
+                        $deal = \App\Helpers\Helper::resolveProductDeal($productId, null, null, null, $variant->variant_price);
+                        $bogo_status = $deal['is_bogo'] ? 1 : 0;
+                        $offer_status = $deal['is_offer'] ? 1 : 0;
+                        $offer_type = (!$bogo_status && $offer_status) ? $deal['offer_type'] : null;
+                        $discount_amount = (!$bogo_status && $offer_status) ? $deal['discount_amount'] : null;
+
                         $price = $variant->variant_discounted_price ?: $variant->variant_price;
 
-                        Cart::updateOrCreate(
-                            [
-                                'user_id' => $user->id,
-                                'product_id' => $productId,
-                                'product_variant_id' => $variantId,
-                            ],
-                            [
-                                'quantity' => $qty,
-                                'product_price' => $variant->variant_price,
-                                'offer_price' => $variant->variant_discounted_price,
-                                'total_price' => $price * $qty,
-                                'status' => 1,
-                                'order_type' => 1,
-                            ]
-                        );
+                        Cart::create([
+                            'uniqid' => $guestUniqid,
+                            'user_id' => 0,
+                            'product_id' => $productId,
+                            'product_variant_id' => $variantId,
+                            'quantity' => $qty,
+                            'product_price' => $variant->variant_price,
+                            'offer_price' => $variant->variant_discounted_price,
+                            'total_price' => $price * $qty,
+                            'is_bogo' => $bogo_status,
+                            'is_offer' => $offer_status,
+                            'offer_type' => $offer_type,
+                            'discount_amount' => $discount_amount,
+                            'status' => 1,
+                            'order_type' => 1,
+                        ]);
                     }
                 }
             }
+
             $response = [
                 'otp' => '',
                 'otp_expire_time' => '',
-                'uniqid' => strval(@$user->uniqid ?: ''),
-                'remember_token' => strval(@$user->remember_token ?: '')
+                'uniqid' => $guestUniqid,
+                'remember_token' => $guestToken,
+                'is_guest_user' => 1,
+                'guest_id' => $guestUser->id,
             ];
             return response()->json([
                 'success' => 'true',
@@ -356,6 +294,27 @@ class UserController extends Controller
                 'result' => $response,
                 'redirect' => 'checkout',
             ]);
+        }
+
+        // Normal user existence check
+        $userExist = MainUser::where(function ($query) use ($request) {
+            if ($request->email) {
+                $query->where('email', $request->email);
+            }
+            if ($request->phone) {
+                $query->orWhere('phone', $request->phone);
+            }
+        })->first();
+
+        if ($userExist) {
+            $errors = [];
+            if ($userExist->email === $request->email) {
+                $errors['email'] = ['The email address is already registered.'];
+            }
+            if ($userExist->phone === $request->phone) {
+                $errors['phone'] = ['The phone number is already registered.'];
+            }
+            return response()->json($errors, 422);
         }
 
         // New normal user
@@ -378,6 +337,9 @@ class UserController extends Controller
         $user->is_otp_verify = 0;
         $user->password = isset($request->password) ? \Hash::make($request->password) : '';
         $user->save();
+        try {
+            app(GuestUserService::class)->linkGuestOrdersToUser($user);
+        } catch (\Throwable $e) {}
         $logo = \Config::get('app.url') . 'public/assets/dashboard/images/liquor.png';
         $url_link = \URL::to("/");
         $url = $url_link . '/';
@@ -506,6 +468,9 @@ class UserController extends Controller
             }
 
             $user->save();
+            try {
+                app(GuestUserService::class)->linkGuestOrdersToUser($user);
+            } catch (\Throwable $e) {}
         } else {
             // create new user
 
@@ -580,6 +545,9 @@ class UserController extends Controller
             }
 
             $user->save();
+            try {
+                app(GuestUserService::class)->linkGuestOrdersToUser($user);
+            } catch (\Throwable $e) {}
         }
 
         // Prepare response
@@ -629,7 +597,6 @@ class UserController extends Controller
     //         $result['result'][]   =   $validator->messages();
     //         $mainResult[]       =   $result;
     //         return response()->json($mainResult);  
-    //     }
 
     //     //register without verification
 
@@ -652,11 +619,8 @@ class UserController extends Controller
     //         $update['social_type'] = strval(@$request->social_register_type);
     //         if($request->social_register_type == 1){
     //             $update['google_id'] = strval(@$request->social_register_id);
-    //         }elseif($request->social_register_type == 2){
     //             $update['facebook_id'] = strval(@$request->social_register_id);
-    //         }else{
     //             $update['apple_id'] = strval(@$request->social_register_id);
-    //         }
 
     //         $update['country_code'] = isset($request->country_code) ? $request->country_code : '971';
     //         $update['otp'] = $otp;
@@ -677,7 +641,6 @@ class UserController extends Controller
     //                 $authenticatedUserId = $update->id; 
 
     //                 // Update the cart records where the device ID matches the provided device ID
-    //             }
 
     //             $finalArr['user_id'] = isset($update->id) ? strval($update->id) : '';
 
@@ -698,15 +661,12 @@ class UserController extends Controller
     //             $mainResult[]       =   $result;
     //             return response()->json($mainResult);
 
-    //         } else {
 
     //             $result['code']     =    strval(-5);
     //             $result['message']  =   'something_went_wrong';
     //             $result['result']   =  [];
     //             $mainResult[]       =   $result;
     //             return response()->json($mainResult);
-    //         }
-    //     } else {
     //         // dd(2);
     //         $email_check =  $this->check_email($request->email);
     //         $mobile_check =  $this->check_mobile($request->mobile);
@@ -725,11 +685,8 @@ class UserController extends Controller
     //             $update['social_type'] = strval(@$request->social_register_type);
     //             if($request->social_register_type == 1){
     //                 $update['google_id'] = strval(@$request->social_register_id);
-    //             }elseif($request->social_register_type == 2){
     //                 $update['facebook_id'] = strval(@$request->social_register_id);
-    //             }else{
     //                 $update['apple_id'] = strval(@$request->social_register_id);
-    //             }
     //             $update['country_code'] = isset($request->country_code) ? $request->country_code : '971';
 
     //             $update['otp'] = $otp;
@@ -748,7 +705,6 @@ class UserController extends Controller
     //                     $authenticatedUserId = $update->id; 
 
     //                     // Update the cart records where the device ID matches the provided device ID
-    //                 }
 
     //                 $finalArr['user_id'] = isset($update->id) ? strval($update->id) : '';
 
@@ -769,17 +725,13 @@ class UserController extends Controller
     //                 $mainResult[]       =   $result;
     //                 return response()->json($mainResult);
 
-    //             } else {
 
     //                 $result['code']     =    strval(-5);
     //                 $result['message']  =   'something_went_wrong';
     //                 $result['result']   =  [];
     //                 $mainResult[]       =   $result;
     //                 return response()->json($mainResult);
-    //             }
-    //         }
 
-    //     }
 
     //     $post = $request->all();
 
@@ -794,11 +746,8 @@ class UserController extends Controller
     //         $post['social_type'] = strval(@$request->social_register_type);
     //         if($request->social_register_type == 1){
     //             $post['google_id'] = strval(@$request->social_register_id);
-    //         }elseif($request->social_register_type == 2){
     //             $post['facebook_id'] = strval(@$request->social_register_id);
-    //         }else{
     //             $post['apple_id'] = strval(@$request->social_register_id);
-    //         }
 
     //         $post['is_otp_verify'] = strval(0);
     //         $post['otp'] = $otp;
@@ -823,7 +772,6 @@ class UserController extends Controller
     //                 $authenticatedUserId = $FrontUser->id; 
 
     //                 // Update the cart records where the device ID matches the provided device ID
-    //             }
 
     //             $finalArr['user_id'] = isset($FrontUser->id) ?  strval($FrontUser->id) : '';
     //             $finalArr['token'] = isset($FrontUser->device_token) ?  strval($FrontUser->device_token) : '';
@@ -845,23 +793,18 @@ class UserController extends Controller
     //             $mainResult[]       =   $result;
     //             return response()->json($mainResult);
 
-    //         } else {
 
     //             $result['code']     =    strval(-5);
     //             $result['message']  =   'something_went_wrong';
     //             $result['result']   =  [];
     //             $mainResult[]       =   $result;
     //             return response()->json($mainResult);
-    //         }
-    //     } else {
 
     //         $result['code']     =    strval(-5);
     //         $result['message']  =   'something_went_wrong';
     //         $result['result']   =  [];
     //         $mainResult[]       =   $result;
     //         return response()->json($mainResult);
-    //     }
-    // }
 
     public function login(Request $request)
     {
@@ -964,796 +907,809 @@ class UserController extends Controller
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
             }
-        } else {
-            $result['code'] = strval(0);
+            } else {
+                        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function otpVerification(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = Validator::make($request->all(), [
-            'otp' => 'required',
+                        'otp' => 'required',
             'uniqid' => 'required',
             'token' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         $post = $request->all();
         if ($post) {
-            // Find user by uniqid, token, and otp
+                        // Find user by uniqid, token, and otp
             $userdata = MainUser::where('uniqid', $request->uniqid)
-                ->where('otp', $request->otp)
+            ->where('otp', $request->otp)
                 ->where('remember_token', $request->token)
                 ->latest()->first();
-            if (!empty($userdata) && $userdata != "") {
-                // Check OTP expiry
+                if (!empty($userdata) && $userdata != "") {
+                                // Check OTP expiry
                 if ($userdata->otp_expire_time <= date('Y-m-d H:i:s')) {
-                    $result['code'] = strval(-9);
+                                        $result['code'] = strval(-9);
                     $result['message'] = 'otp_expired';
                     $result['result'] = NULL;
                     $mainResult = $result;
                     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-                }
+                    }
                 // If guest user, update status and allow login
                 if ($userdata->is_guest_user) {
-                    MainUser::where('uniqid', $userdata->uniqid)->update([
-                        'is_verify_user' => 1,
+                                        MainUser::where('uniqid', $userdata->uniqid)->update([
+                                                'is_verify_user' => 1,
                         'is_otp_verify' => 1,
                         'status' => 1,
                         'otp' => null,
                         'otp_expire_time' => null,
                         'is_phone' => @$request->device_type,
                         'device_token' => @$request->firebase_token,
-                    ]);
+                        ]);
                     $response = [
-                        'otp' => '',
+                                                'otp' => '',
                         'otp_expire_time' => '',
                         'uniqid' => strval(@$userdata->uniqid ?: ''),
                         'remember_token' => strval(@$userdata->remember_token ?: ''),
-                    ];
+                        ];
                     $result['code'] = strval(1);
                     $result['message'] = 'guest_user_verified';
                     $result['result'] = $response;
                     $mainResult = $result;
                     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-                } else {
-                    // Normal user flow
+                    } else {
+                                        // Normal user flow
                     MainUser::where('uniqid', $userdata->uniqid)->update([
                         'is_verify_user' => 1,
                         'is_otp_verify' => 1,
                         'is_phone' => @$request->device_type,
                         'device_token' => @$request->firebase_token,
                     ]);
+                    try {
+                        app(GuestUserService::class)->linkGuestOrdersToUser($userdata);
+                    } catch (\Throwable $e) {}
                     $ismail = $this->sendRegisterToUser($userdata);
                     $response = [
-                        'otp' => strval(@$userdata->otp ?: ''),
+                                                'otp' => strval(@$userdata->otp ?: ''),
                         'otp_expire_time' => strval(@$userdata->otp_expire_time ?: ''),
                         'uniqid' => strval(@$userdata->uniqid ?: ''),
-                    ];
+                        ];
                     $result['code'] = strval(1);
                     $result['message'] = 'user_register_successfully';
                     $result['result'] = $response;
                     $mainResult = $result;
                     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-                }
-            } else {
-                $result['code'] = strval(-8);
+                    }
+                } else {
+                                $result['code'] = strval(-8);
                 $result['message'] = 'otp_not_match';
                 $result['result'] = NULL;
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-            $result['code'] = strval(0);
+                }
+            } else {
+                        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function forgototpVerification(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'email' => 'required|email',
+                        'email' => 'required|email',
             'otp' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
-
-
+                ], 200);
+            }
+        
+        
+        
         $post = $request->all();
-
+        
         if ($post) {
-            $userdata = MainUser::where('email', $request->email)->where('otp', $request->otp)->where('is_otp_verify', 1)->first();
+                        $userdata = MainUser::where('email', $request->email)->where('otp', $request->otp)->where('is_otp_verify', 1)->first();
             // echo "<pre>";print_r($userdata);exit();
             if (!empty($userdata) && $userdata != "") {
-
-                if ($userdata->otp_expire_time <= date('Y-m-d H:i:s')) {
-                    $result['code'] = strval(-9);
+                
+            if ($userdata->otp_expire_time <= date('Y-m-d H:i:s')) {
+                                        $result['code'] = strval(-9);
                     $result['message'] = 'otp_expired';
                     $result['result'] = [];
                     $mainResult = $result;
-
+                    
                     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-                }
-
+                    }
+                
                 $update = MainUser::where('uniqid', $userdata->uniqid)->update([
-                    'is_phone' => @$request->device_type,
+                                        'is_phone' => @$request->device_type,
                     'device_token' => @$request->firebase_token,
                     'is_verify_user' => 1,
-                ]);
-
+                    ]);
+                
                 // $ismail = $this->sendRegisterToUser($userdata);
                 $response = \App\Helpers\ResponseHelper::userCommonResponse($userdata);
-
+                
                 $result['code'] = strval(1);
                 $result['message'] = 'success';
                 $result['result'][] = $response;
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            } else {
-                $result['code'] = strval(-8);
+                } else {
+                                $result['code'] = strval(-8);
                 $result['message'] = 'opt_not_match';
                 $result['result'] = [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-
-            $result['code'] = strval(0);
+                }
+            } else {
+            
+        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function sendRegisterToUser($userData)
     {
-        $setting = Setting::find(1);
+                $setting = Setting::find(1);
         $from_email = $setting['mail_no_replay'];
         $emailtemp = Emailtemplate::find('9');
         $name = $userData->first_name . ' ' . $userData->last_name;
-
-
+        
+        
         $data = array('email' => $userData->email, 'name' => $name, 'id' => 9, 'from_email' => $from_email, 'support_name' => $setting['support_name'], 'title' => $emailtemp['title'], 'subject' => $emailtemp['subject']);
-
+        
         Mail::send('emails.register_user', $data, function ($message) use ($data) {
-
-            $message->to($data['email'], $data['title'])->subject($data['subject']);
+            
+        $message->to($data['email'], $data['title'])->subject($data['subject']);
             //$message->to('manoj.vrinsofts@gmail.com', 'Upskild')->subject('Password has been reset succesfully!');
-
+            
             $message->from($data['from_email'], $data['support_name']);
-        });
-    }
-
+            });
+        }
+    
     public function resendOtp(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
-
+        
         $validator = \Validator::make($request->all(), [
-            'uniqid' => 'required',
+                        'uniqid' => 'required',
             'token' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid, $request->token);
         // echo "<pre>";print_r();exit();
         if ($response['code'] != 1) {
-            $mainResult = $response;
+                        $mainResult = $response;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        }
-
+            }
+        
         $post = $request->all();
-
+        
         if ($post) {
-            $setting = Setting::find(1);
+                        $setting = Setting::find(1);
             $findUser = MainUser::where('uniqid', $request->uniqid)->where('remember_token', $request->token)->where('status', '!=', 2)->first();
             $otp = mt_rand(1000, 9999);
             $otp_expire_time = Carbon::now()->addSeconds(@$setting->otp_expiration_second ?: 300);
-
-
+            
+            
             if (!empty($findUser) && $findUser != "") {
-
-                $update = MainUser::where('uniqid', $request->uniqid)->update([
-                    "otp" => $otp,
+                
+            $update = MainUser::where('uniqid', $request->uniqid)->update([
+                                        "otp" => $otp,
                     "otp_expire_time" => $otp_expire_time,
-                ]);
-
+                    ]);
+                
                 $userdata = MainUser::where('uniqid', $request->uniqid)->where('status', 1)->first();
                 // echo "<pre>";print_r($userdata);exit();
                 //  $response = \App\Helpers\ResponseHelper::userCommonResponse($userdata);
                 $response = [
-                    'otp' => strval(@$userdata->otp ?: ''),
+                                        'otp' => strval(@$userdata->otp ?: ''),
                     'otp_expire_time' => strval(@$userdata->otp_expire_time ?: ''),
                     'uniqid' => strval(@$userdata->uniqid ?: ''),
-                ];
-
+                    ];
+                
                 $logo = \Config::get('app.url') . 'public/assets/dashboard/images/liquor.png';
                 $url_link = \URL::to("/");
                 $url = $url_link . '/';
                 $email = $userdata->email;
                 $otp = $otp;
                 $name = $userdata->first_name;
-
+                
                 $ismail = $this->attachment_otp_email($email, $otp, $name, $url, $logo);
-
+                
                 $result['code'] = strval(1);
                 $result['message'] = 'success';
                 $result['result'] = $response;
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            } else {
-                $result['code'] = strval(0);
+                } else {
+                                $result['code'] = strval(0);
                 $result['message'] = 'no_data_found';
                 // $result['result']   =  [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-
-            $result['code'] = strval(0);
+                }
+            } else {
+            
+        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function resendforgotOtp(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'email' => 'required|email',
-        ]);
-
+                        'email' => 'required|email',
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
-
-
+                ], 200);
+            }
+        
+        
+        
         $post = $request->all();
-
+        
         if ($post) {
-            $setting = Setting::find(1);
+                        $setting = Setting::find(1);
             $findUser = MainUser::where('email', $request->email)->where('status', '!=', 2)->where('is_otp_verify', 1)->first();
             $otp = mt_rand(1000, 9999);
             $otp_expire_time = Carbon::now()->addSeconds(@$setting->otp_expiration_second ?: 300);
-
-
+            
+            
             if (!empty($findUser) && $findUser != "") {
-
-                $update = MainUser::where('uniqid', $findUser->uniqid)->update([
-                    "otp" => $otp,
+                
+            $update = MainUser::where('uniqid', $findUser->uniqid)->update([
+                                        "otp" => $otp,
                     "otp_expire_time" => $otp_expire_time,
-                ]);
-
+                    ]);
+                
                 $userdata = MainUser::where('uniqid', $findUser->uniqid)->where('status', 1)->first();
                 // echo "<pre>";print_r($userdata);exit();
                 $ismail = $this->sendOtpToUser($userdata, $otp);
                 $response = \App\Helpers\ResponseHelper::userCommonResponse($userdata);
-
+                
                 $result['code'] = strval(1);
                 $result['message'] = 'success';
                 $result['result'][] = $response;
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            } else {
-                $result['code'] = strval(0);
+                } else {
+                                $result['code'] = strval(0);
                 $result['message'] = 'no_data_found';
                 $result['result'] = [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-
-            $result['code'] = strval(0);
+                }
+            } else {
+            
+        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function forgotPassword(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'email_phone' => 'required',
-        ]);
-
+                        'email_phone' => 'required',
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         $post = $request->all();
-
+        
         if ($post) {
-            $User = MainUser::where([
-                ['status', '!=', 2],
+                        $User = MainUser::where([
+                                ['status', '!=', 2],
                 ['is_otp_verify', 1],
-            ])->where('email', $request->email_phone)->orWhere('phone', $request->email_phone)->first();
+                ])->where('email', $request->email_phone)->orWhere('phone', $request->email_phone)->first();
             if (!empty($User)) {
-
-                if ($User->status == 0) {
-
-                    $result['code'] = strval(-6);
+                
+            if ($User->status == 0) {
+                    
+                $result['code'] = strval(-6);
                     $result['message'] = 'email_id_inactive';
                     $result['result'] = [];
-
+                    
                     $mainResult = $result;
                     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-                } elseif ($User->status == 2) {
-
-                    $result['code'] = strval(-7);
+                    } elseif ($User->status == 2) {
+                    
+                $result['code'] = strval(-7);
                     $result['message'] = 'profile_deleted_inactive';
                     $result['result'] = [];
-
+                    
                     $mainResult = $result;
                     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-                } else {
-
-                    $setting = Setting::find(1);
-
+                    } else {
+                    
+                $setting = Setting::find(1);
+                    
                     $id = $User->id;
-
+                    
                     $otp = rand(1000, 9999);
                     $otp_expire_time = Carbon::now()->addSeconds(@$setting->otp_expiration_second ?: 300);
-
+                    
                     $token = $this->generateToken();
-
+                    
                     $User->otp = $otp;
                     $User->otp_expire_time = $otp_expire_time;
                     $User->remember_token = $token;
-
+                    
                     if ($User->save()) {
-                        $ismail = $this->sendOtpToUser($User, $otp);
+                                                $ismail = $this->sendOtpToUser($User, $otp);
                         // response = \App\Helpers\ResponseHelper::userCommonResponse($User);
                         $response = [
-                            'otp' => strval(@$User->otp ?: ''),
+                                                        'otp' => strval(@$User->otp ?: ''),
                             'otp_expire_time' => strval(@$User->otp_expire_time ?: ''),
                             'uniqid' => strval(@$User->uniqid ?: ''),
                             'remember_token' => strval(@$User->remember_token ?: '')
-                        ];
-
+                            ];
+                        
                         $result['code'] = strval(1);
                         $result['message'] = 'otp_sent';
                         $result['result'] = $response;
-
+                        
                         $mainResult = $result;
                         return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-                    } else {
-                        $result['code'] = strval(0);
+                        } else {
+                                                $result['code'] = strval(0);
                         $result['message'] = 'something_went_wrong';
                         $result['result'] = [];
-
+                        
                         $mainResult = $result;
                         return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+                        }
                     }
-                }
-            } else {
-                $result['code'] = strval(-10);
+                } else {
+                                $result['code'] = strval(-10);
                 $result['message'] = 'email_or_password_not_exist';
                 $result['result'] = [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-
-            $result['code'] = strval(0);
+                }
+            } else {
+            
+        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     //Forgot Password Otp Send in mail
     public function sendOtpToUser($userData, $otp)
     {
-        $setting = Setting::find(1);
+                $setting = Setting::find(1);
         // $emaildetail = EmailTemplate::find(8);
         // $from_email = $setting['from_email'];
         $name = $userData->first_name . ' ' . $userData->last_name;
         $from_email = $setting['mail_no_replay'];
         $emailtemp = Emailtemplate::find('15');
-
+        
         $data = array('email' => $userData->email, 'name' => $name, 'otp' => $otp, 'id' => 15, 'from_email' => $from_email, 'support_name' => $setting['support_name'], 'title' => $emailtemp['title'], 'subject' => $emailtemp['subject']);
-
+        
         Mail::send('emails.user_otp', $data, function ($message) use ($data) {
-
-            $message->to($data['email'], $data['title'])->subject($data['subject']);
-
+            
+        $message->to($data['email'], $data['title'])->subject($data['subject']);
+            
             $message->from($data['from_email'], $data['support_name']);
-        });
-    }
-
+            });
+        }
+    
     public function resetPassword(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'uniqid' => 'required',
+                        'uniqid' => 'required',
             'new_password' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         $post = $request->all();
         if ($post) {
-            $data = MainUser::where([
-                ['uniqid', '=', $request->uniqid],
+                        $data = MainUser::where([
+                                ['uniqid', '=', $request->uniqid],
                 ['status', '=', 1],
                 // ['remember_token', '=', $request->token],
-            ])->first();
-
+                ])->first();
+            
             // dd($data);
             if (!empty($data)) {
-
-                $customer = MainUser::where('uniqid', $request->uniqid)->update(
-                    array(
-                        'password' => Hash::make($request->new_password),
-                    )
-                );
+                
+            $customer = MainUser::where('uniqid', $request->uniqid)->update(
+                                        array(
+                                                'password' => Hash::make($request->new_password),
+                        )
+                    );
                 $customerData_detail = MainUser::where('uniqid', $request->uniqid)->first();
                 // $response = \App\Helpers\ResponseHelper::userCommonResponse($customerData_detail);
-
+                
                 $result['code'] = strval(1);
                 $result['message'] = 'password_reset_success';
                 //  $result['result'][]       =  $response;
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            } else {
-                $result['code'] = strval(0);
+                } else {
+                                $result['code'] = strval(0);
                 $result['message'] = 'something_went_wrong';
                 $result['result'] = [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-
-            $result['code'] = strval(0);
+                }
+            } else {
+            
+        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function viewProfile(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'uniqid' => 'required',
+                        'uniqid' => 'required',
             'token' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         $post = $request->all();
-
+        
         $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid, $request->token);
         // echo "<pre>";print_r();exit();
         if ($response['code'] != 1) {
-            $mainResult = $response;
+                        $mainResult = $response;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        }
-
+            }
+        
         if ($post) {
-            $userdata = MainUser::where('uniqid', $request->uniqid)->where('status', 1)->first();
-
+                        $userdata = MainUser::where('uniqid', $request->uniqid)->where('status', 1)->first();
+            
             if (!empty($userdata)) {
-                $response = \App\Helpers\ResponseHelper::userCommonResponse($userdata);
-
+                                $response = \App\Helpers\ResponseHelper::userCommonResponse($userdata);
+                
                 $result['code'] = strval(1);
                 $result['message'] = 'success';
                 $result['result'] = $response;
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            } else {
-                $result['code'] = strval(0);
+                } else {
+                                $result['code'] = strval(0);
                 $result['message'] = 'no_data_found';
                 $result['result'] = [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-
-            $result['code'] = strval(0);
+                }
+            } else {
+            
+        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function changePassword(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'uniqid' => 'required',
+                        'uniqid' => 'required',
             'token' => 'required',
             'old_password' => 'required',
             'new_password' => 'required',
             // 'confirm_password' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         $checkPassword = MainUser::where('uniqid', $request->uniqid)->first();
         if (empty($checkPassword)) {
-            $result['code'] = strval(0);
+                        $result['code'] = strval(0);
             $result['message'] = 'no_data_found';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        }
-
+            }
+        
         if (!(Hash::check($request->old_password, $checkPassword->password))) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'message' => "current_password_is_incorrect",
                 'result' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         // if ($request->new_password != $request->confirm_password) {
         //     return response()->json([
         //         'status_code' => strval(0),
         //         'error'=>"New password and confirm password doesn't match",
         //         'data' => null
         //     ], 200);
-        // }
-
+        
         if (strcmp($request->old_password, $request->new_password) == 0) {
-            $result['code'] = strval(0);
+                        $result['code'] = strval(0);
             $result['message'] = 'new_password_old_password_not_mathced';
             $result['result'] = NULL;
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        }
-
+            }
+        
         // exit();
         $post = $request->all();
-
+        
         $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid, $request->token);
         // echo "<pre>";print_r();exit();
         if ($response['code'] != 1) {
-            $mainResult = $response;
+                        $mainResult = $response;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        }
-
+            }
+        
         if ($post) {
-            $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
-
+                        $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
+            
             if (!empty($userData)) {
-                $updatepsw = MainUser::where('id', $userData->id)->update(
-                    array(
-                        'password' => bcrypt($request->new_password),
-                    )
-                );
-
+                                $updatepsw = MainUser::where('id', $userData->id)->update(
+                                        array(
+                                                'password' => bcrypt($request->new_password),
+                        )
+                    );
+                
                 $result['code'] = strval(1);
                 $result['message'] = 'change_password_successfully';
                 // $result['result']       = [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            } else {
-
-                $result['code'] = strval(0);
+                } else {
+                
+            $result['code'] = strval(0);
                 $result['message'] = 'no_data_found';
                 $result['result'] = [];
-
+                
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-            }
-        } else {
-            $result['code'] = strval(0);
+                }
+            } else {
+                        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function logout(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'uniqid' => 'required',
+                        'uniqid' => 'required',
             'token' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         // exit();
         $post = $request->all();
-
+        
         $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid, $request->token);
         // echo "<pre>";print_r();exit();
         if ($response['code'] != 1) {
-            $mainResult = $response;
+                        $mainResult = $response;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        }
-
+            }
+        
         if ($post) {
+            $isGuest = str_starts_with($request->uniqid, 'GUEST_');
+            if ($isGuest) {
+                $guestId = (int) str_replace('GUEST_', '', $request->uniqid);
+                GuestUser::where('id', $guestId)->update([
+                    'token' => '',
+                ]);
+                Cart::where('uniqid', $request->uniqid)->delete();
+
+                $result['code'] = strval(1);
+                $result['message'] = 'success';
+                $mainResult = $result;
+                return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
+
             $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
 
-            $updatepsw = MainUser::where('id', $userData->id)->update(
-                array(
+            if ($userData) {
+                MainUser::where('id', $userData->id)->update([
                     'remember_token' => '',
                     'device_token' => '',
-                )
-            );
-
+                ]);
+            }
 
             $result['code'] = strval(1);
             $result['message'] = 'success';
-            // $result['result']       = [];
-
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
         } else {
-            $result['code'] = strval(0);
+                        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function updateProfile(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'uniqid' => 'required',
+                        'uniqid' => 'required',
             'token' => 'required',
-        ]);
-
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
-
-
+                ], 200);
+            }
+        
+        
+        
         // exit();
         $post = $request->all();
-
+        
         $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid, $request->token);
         // echo "<pre>";print_r();exit();
         if ($response['code'] != 1) {
-            $mainResult = $response;
+                        $mainResult = $response;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        }
-
+            }
+        
         if ($post) {
-
-            $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
-
+            
+        $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
+            
             $validator = \Validator::make($request->all(), [
-                'first_name' => 'required',
+                                'first_name' => 'required',
                 'last_name' => 'required',
                 'phone' => [
-                    // 'required',
+                                        // 'required',
                     Rule::unique('main_users')->ignore($userData->id)->where(function ($query) {
-                        return $query->where('status', '!=', '2');
-                    })
-                ],
+                                                return $query->where('status', '!=', '2');
+                        })
+                    ],
                 'email' => [
-                    // 'required',
+                                        // 'required',
                     Rule::unique('main_users')->ignore($userData->id)->where(function ($query) {
-                        return $query->where('status', '!=', '2');
-                    })
-                ]
-            ]);
-
+                                                return $query->where('status', '!=', '2');
+                        })
+                    ]
+                ]);
+            
             if ($validator->fails()) {
-                return response()->json([
-                    'status_code' => strval(0),
+                                return response()->json([
+                                        'status_code' => strval(0),
                     'error' => $validator->messages(),
                     'data' => null
-                ], 200);
-            }
+                    ], 200);
+                }
             $updatepsw = MainUser::where('id', $userData->id)->update(
-                array(
-                    'first_name' => @$request->first_name,
+                                array(
+                                        'first_name' => @$request->first_name,
                     'last_name' => @$request->last_name,
                     'email' => @$request->email,
                     'phone' => @$request->phone,
@@ -1763,50 +1719,50 @@ class UserController extends Controller
                     'post_code' => @$request->zip_code,
                     'city' => @$request->city,
                     'phone_code' => @$request->phone_code,
-                )
-            );
-
-
+                    )
+                );
+            
+            
             $result['code'] = strval(1);
             $result['message'] = 'success';
             // $result['result']       = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-        } else {
-            $result['code'] = strval(0);
+            } else {
+                        $result['code'] = strval(0);
             $result['message'] = 'something_went_wrong';
             $result['result'] = [];
-
+            
             $mainResult = $result;
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
         }
-    }
-
+    
     public function contactUs(Request $request)
     {
-        $result = [];
+                $result = [];
         $finalArr = [];
         $validator = \Validator::make($request->all(), [
-            'email' => 'required|email',
+                        'email' => 'required|email',
             'name' => 'required',
             'phone' => 'required',
             'message' => 'required',
-
-        ]);
-
+            
+            ]);
+        
         if ($validator->fails()) {
-            return response()->json([
-                'status_code' => strval(0),
+                        return response()->json([
+                                'status_code' => strval(0),
                 'error' => $validator->messages(),
                 'data' => null
-            ], 200);
-        }
-
+                ], 200);
+            }
+        
         // exit();
         $post = $request->all();
-
-
+        
+        
         if ($post) {
             $ismail = $this->attachment_contact_us_email($request->name, $request->email, $request->phone, $request->message);
             $result['code'] = strval(1);
@@ -1965,6 +1921,17 @@ class UserController extends Controller
         }
 
         if ($post) {
+            if (str_starts_with($request->uniqid, 'GUEST_')) {
+                $result['code'] = strval(1);
+                $result['message'] = 'no_data_found';
+                $result['result'] = [
+                    'shipping_address' => [],
+                    'billing_address' => [],
+                ];
+                $mainResult = $result;
+                return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
+
             $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
             $user_id = $userData->id;
             if (!empty($userData)) {
@@ -2025,12 +1992,18 @@ class UserController extends Controller
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
         }
         if ($post) {
-            $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
+            $isGuest = str_starts_with($request->uniqid, 'GUEST_');
+            $guestId = $isGuest ? (int) str_replace('GUEST_', '', $request->uniqid) : 0;
+            $userData = !$isGuest ? DB::table('main_users')->where('uniqid', $request->uniqid)->first() : null;
 
             // status 1 = paid/active, status 2 = unpaid online (pending or failed payment).
             // Website My Orders shows both; unpaid online must appear so Failed/Pending can show.
             $orderData = Order::with('order_details', 'orderInfo', 'transcations')
-                ->where('user_id', $userData->id)
+                ->when($isGuest, function ($q) use ($guestId) {
+                    $q->where('guest_user_id', $guestId);
+                }, function ($q) use ($userData) {
+                    $q->where('user_id', $userData ? $userData->id : 0);
+                })
                 ->whereIn('status', [1, 2])
                 ->orderBy('id', 'desc');
             //dd($orderData);
@@ -2062,9 +2035,7 @@ class UserController extends Controller
                     // $product_image = $product_info->get_product_images->first();
                     // if (file_exists(public_path() . '/uploads/product/' . $product_image->image)) {
                     //     $image_path = asset('uploads/product/' . $product_image->image);
-                    // } else {
                     //     $image_path = asset('assets/frontend/images/image-not-avilable.png');
-                    // }
 
                     if ($product_info && $product_info->get_product_images && $product_info->get_product_images->first()) {
                         $product_image = $product_info->get_product_images->first();
@@ -2086,12 +2057,17 @@ class UserController extends Controller
                     //$delivery_date = date("d F Y", strtotime($date1));
                     $delivery_date = \Helper::dateTz($date1);
 
-                    if ($request->language == 1) {
-                        $title = ($product_info->product_name_fr) ? $product_info->product_name_fr : $product_info->product_name;
-                        $status = ($order_status->name_fr) ? $order_status->name_fr : $order_status->name;
-                    } else {
                         $title = $product_info->product_name ?? '';
                         $status = $order_status->name ?? '';
+
+                    if (@$data->transcations->payment_type == 1) {
+                        $payment_type = 'Card(Debit/Credit)';
+                    } elseif (@$data->transcations->payment_type == 2) {
+                        $payment_type = 'Card';
+                    } elseif (@$data->transcations->payment_type == 3) {
+                        $payment_type = 'Cash On Delivery';
+                    } else {
+                        $payment_type = '-';
                     }
 
                     if (@$data->transcations->payment_type == 1) {
@@ -2167,15 +2143,13 @@ class UserController extends Controller
     //             'error' => $validator->messages(),
     //             'data' => null
     //         ], 200);
-    //     }
 
     //     $post = $request->all();
     //     // $response = \App\Helpers\ResponseHelper::userCheckStatus($request->uniqid, $request->token);
     //     // if ($response['code'] != 1) {
     //     //     $mainResult = $response;
     //     //     return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //     // }
-
+    //
     //     if ($post) {
     //         $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
     //         if ($request->check_status == 1) {
@@ -2189,9 +2163,7 @@ class UserController extends Controller
     //                     'error' => $validator->messages(),
     //                     'data' => null
     //                 ], 200);
-    //             }
     //             $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')->where('order_id', $request->order_number)->where('user_id', $userData->id)->first();
-    //         } else {
     //             $validator = \Validator::make($request->all(), [
     //                 'order_id' => 'required',
     //             ]);
@@ -2201,9 +2173,7 @@ class UserController extends Controller
     //                     'error' => $validator->messages(),
     //                     'data' => null
     //                 ], 200);
-    //             }
     //             $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')->where('id', $request->order_id)->where('user_id', $userData->id)->first();
-    //         }
 
     //         // Get Invoice Details
     //         $print_order_id = $request->order_id;
@@ -2215,7 +2185,6 @@ class UserController extends Controller
 
     //         if (file_exists($filePath)) {
     //             unlink($filePath);  
-    //         }
 
     //         if (!file_exists($filePath)) {
     //             $orderData = Order::join('main_users', 'main_users.id', '=', 'order.user_id')
@@ -2232,7 +2201,6 @@ class UserController extends Controller
     //                     'message' => 'Order not found',
     //                     'data' => null
     //                 ], 404);
-    //             }
 
 
     //             $settings = Setting::find(1);
@@ -2259,8 +2227,6 @@ class UserController extends Controller
     //                         : $data->product_original_amount;
 
     //                     $bogoDiscount += $display_qty * $unit_price;
-    //                 }
-    //             }
 
     //             foreach ($orderDetails as $data) {
     //                 $display_qty =  $data->quantity;
@@ -2270,7 +2236,6 @@ class UserController extends Controller
     //                     : $data->product_original_amount;
 
     //                 $totalAmount += $display_qty * $unit_price;
-    //             }
 
     //             // Tax calculation
     //             $discountAmount = $orderData->discount_amount ?? 0;
@@ -2292,12 +2257,10 @@ class UserController extends Controller
     //             // Make directory if not exists
     //             if (!is_dir($directory)) {
     //                 mkdir($directory, 0777, true);
-    //             }
 
     //             file_put_contents($filePath, $pdf->output());
 
     //             $publicUrl = asset('uploads/invoices/' . $fileName);
-    //         }
 
 
     //         if (!empty($orderInformation)) {
@@ -2316,11 +2279,8 @@ class UserController extends Controller
     //             $delivery_date = \Helper::dateTz($date1);
 
     //             $order_status = DB::table('order_status')->where('id', $orderInformation->order_status)->first();
-    //             if ($request->language == 1) {
-    //                 $status = ($order_status->name_fr) ? $order_status->name_fr : $order_status->name;
-    //             } else {
+    //                 $status = $order_status->name;
     //                 $status = $order_status->name ?? '';
-    //             }
 
     //             $order_type = "";
     //             $customer_name = "";
@@ -2334,8 +2294,6 @@ class UserController extends Controller
     //                     $customer_name = array_shift($order_delivery_address);
     //                     $mobile_number = array_pop($order_delivery_address);
     //                     $delivery_address = implode(', ', $order_delivery_address);
-    //                 }
-    //             } else {
 
     //                 $order_type = 'Pickup Order';
     //                 // dd($orderInformation->orderInfo->store_pickup_address);
@@ -2344,19 +2302,13 @@ class UserController extends Controller
     //                     //removing first element from array, it means name.         
     //                     $customer_name = array_shift($order_pickup_address);
     //                     $delivery_address = implode('', $order_pickup_address);
-    //                 }
 
-    //             }
 
     //             if (@$orderInformation->transcations->payment_type == 1) {
     //                 $payment_type = 'Card(Debit/Credit)';
-    //             } elseif (@$orderInformation->transcations->payment_type == 2) {
     //                 $payment_type = 'Cart';
-    //             } elseif (@$orderInformation->transcations->payment_type == 3) {
     //                 $payment_type = 'Cash On Delivery';
-    //             } else {
     //                 $payment_type = '-';
-    //             }
     //             $mainArr["id"] = strval(@$orderInformation->id);
     //             $mainArr["invoice_url"] = $publicUrl;
     //             $mainArr["order_number"] = strval(@$orderInformation->order_id);
@@ -2384,28 +2336,21 @@ class UserController extends Controller
     //                 $product_image = $product_info->get_product_images->first();
     //                 if (file_exists(public_path() . '/uploads/product/' . $product_image->image)) {
     //                     $image_path = asset('uploads/product/' . $product_image->image);
-    //                 } else {
     //                     $image_path = asset('assets/frontend/images/image-not-avilable.png');
-    //                 }
 
-    //                 if ($request->language == 1) {
-    //                     $title = ($product_info->product_name_fr) ? $product_info->product_name_fr : $product_info->product_name;
-    //                 } else {
+    //                     $title = $product_info->product_name;
     //                     $title = $product_info->product_name ?? '';
-    //                 }
 
     //                 $product_original_amount += $data->product_original_amount * $data->quantity;
     //                 if ($data->product_total_amount != 0) {
     //                     $disc_price = ($data->product_original_amount - $data->product_total_amount);
     //                     $product_discount_amount += $disc_price * $data->quantity;
-    //                 }
 
     //                 $ratingData = Helper::getProductsRatingOrderId($userData->id, $data->product_id, $orderInformation->id);
 
     //                 if ($orderInformation->order_status == 3) {
     //                     $rating = (@$ratingData->ratings) ? @$ratingData->ratings : '';
     //                     $review = (@$ratingData->review) ? @$ratingData->review : '';
-    //                 }
 
     //                 $orderArr[] = [
     //                     "product_id" => strval(@$data->product_id),
@@ -2418,7 +2363,6 @@ class UserController extends Controller
     //                     "product_rating" => strval(@$rating),
     //                     "product_review" => strval(@$review),
     //                 ];
-    //             }
     //             $variant_original_price = $product_original_amount;
     //             $discount_price = $product_discount_amount;
 
@@ -2438,24 +2382,19 @@ class UserController extends Controller
 
     //             $mainResult = $result;
     //             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //         } else {
     //             $result['code'] = strval(0);
     //             $result['message'] = 'no_data_found';
     //             $result['result'] = [];
 
     //             $mainResult = $result;
     //             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //         }
 
-    //     } else {
     //         $result['code'] = strval(0);
     //         $result['message'] = 'something_went_wrong';
     //         $result['result'] = [];
 
     //         $mainResult = $result;
     //         return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
-    //     }
-    // }
 
     // 2nd sept
     public function orderDetail(Request $request)
@@ -2484,7 +2423,9 @@ class UserController extends Controller
         }
 
         if ($post) {
-            $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
+            $isGuest = str_starts_with($request->uniqid, 'GUEST_');
+            $guestId = $isGuest ? (int) str_replace('GUEST_', '', $request->uniqid) : 0;
+            $userData = !$isGuest ? DB::table('main_users')->where('uniqid', $request->uniqid)->first() : null;
             if ($request->check_status == 1) {
 
                 $validator = \Validator::make($request->all(), [
@@ -2497,7 +2438,14 @@ class UserController extends Controller
                         'data' => null
                     ], 200);
                 }
-                $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')->where('order_id', $request->order_number)->where('user_id', $userData->id)->first();
+
+                $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')
+                    ->where('order_id', $request->order_number)
+                    ->when($isGuest, function ($q) use ($guestId) {
+                        $q->where('guest_user_id', $guestId);
+                    }, function ($q) use ($userData) {
+                        $q->where('user_id', $userData ? $userData->id : 0);
+                    })->first();
             } else {
                 $validator = \Validator::make($request->all(), [
                     'order_id' => 'required',
@@ -2509,11 +2457,18 @@ class UserController extends Controller
                         'data' => null
                     ], 200);
                 }
-                $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')->where('id', $request->order_id)->where('user_id', $userData->id)->first();
+
+                $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')
+                    ->where('id', $request->order_id)
+                    ->when($isGuest, function ($q) use ($guestId) {
+                        $q->where('guest_user_id', $guestId);
+                    }, function ($q) use ($userData) {
+                        $q->where('user_id', $userData ? $userData->id : 0);
+                    })->first();
             }
 
             // Get Invoice Details
-            $print_order_id = $request->order_id;
+            $print_order_id = !empty($request->order_id) ? $request->order_id : ($orderInformation ? $orderInformation->id : null);
             $fileName = 'order_' . $print_order_id . '.pdf';
             $directory = public_path('uploads/invoices');
             $filePath = $directory . '/' . $fileName;
@@ -2525,7 +2480,7 @@ class UserController extends Controller
             }
 
             if (!file_exists($filePath)) {
-                $orderData = Order::join('main_users', 'main_users.id', '=', 'order.user_id')
+                $orderData = Order::leftJoin('main_users', 'main_users.id', '=', 'order.user_id')
                     ->join('order_info', 'order_info.order_id', '=', 'order.id')
                     ->join('order_status', 'order_status.id', '=', 'order.status')
                     ->leftjoin('countries', 'countries.id', '=', 'order_info.country_id')
@@ -2594,17 +2549,22 @@ class UserController extends Controller
                 $vat = ($taxes[3]->tax_value / 100) * ($subTotal);
 
                 // Generate PDF
-                $pdf = Pdf::loadView('frontend.layouts.orders', compact('orderData', 'orderDetails', 'settings', 'nhil', 'getFund', 'vat', 'subTotal', 'bogoDiscount', 'totalAmount'));
+                try {
+                    $pdf = Pdf::loadView('frontend.layouts.orders', compact('orderData', 'orderDetails', 'settings', 'nhil', 'getFund', 'vat', 'subTotal', 'bogoDiscount', 'totalAmount'));
 
-                // Make directory if not exists
-                if (!is_dir($directory)) {
-                    mkdir($directory, 0777, true);
+                    // Make directory if not exists
+                    if (!is_dir($directory)) {
+                        mkdir($directory, 0777, true);
+                    }
+
+                    file_put_contents($filePath, $pdf->output());
+
+                    //$publicUrl = asset('uploads/invoices/' . $fileName);
+                    $publicUrl = asset('uploads/invoices/' . $fileName) . '?v=' . time();
+                } catch (\Throwable $pdfEx) {
+                    \Log::warning('Invoice PDF generation skipped/failed: ' . $pdfEx->getMessage());
+                    $publicUrl = '';
                 }
-
-                file_put_contents($filePath, $pdf->output());
-
-                //$publicUrl = asset('uploads/invoices/' . $fileName);
-                $publicUrl = asset('uploads/invoices/' . $fileName) . '?v=' . time();
             }
 
 
@@ -2624,34 +2584,32 @@ class UserController extends Controller
                 $delivery_date = \Helper::dateTz($date1);
 
                 $order_status = DB::table('order_status')->where('id', $orderInformation->order_status)->first();
-                if ($request->language == 1) {
-                    $status = ($order_status->name_fr) ? $order_status->name_fr : $order_status->name;
-                } else {
                     $status = $order_status->name ?? '';
-                }
 
                 $order_type = "";
                 $customer_name = "";
                 $delivery_address = "";
                 $mobile_number = "";
+                $order_lat = "";
+                $order_lng = "";
                 if (!empty($orderInformation->order_type) && $orderInformation->order_type == 1) {
                     $order_type = 'Online';
-                    if (strpos($orderInformation->delivery_address, ',|') !== false) {
-                        $order_delivery_address = explode(',| ', $orderInformation->delivery_address);
-                        //removing first element from array, it means name.         
-                        $customer_name = array_shift($order_delivery_address);
-                        $mobile_number = array_pop($order_delivery_address);
-                        $delivery_address = implode(', ', $order_delivery_address);
-                    }
+                    $parsedDel = Helper::formatOrderAddress($orderInformation->delivery_address, $orderInformation->orderInfo->customer_mobile ?? null);
+                    $customer_name = $parsedDel['name'] ?? '';
+                    $mobile_number = $parsedDel['phone'] ?? '';
+                    $delivery_address = $parsedDel['address'] ?? '';
+                    $order_lat = !empty($parsedDel['lat']) ? strval($parsedDel['lat']) : '';
+                    $order_lng = !empty($parsedDel['lng']) ? strval($parsedDel['lng']) : '';
                 } else {
 
                     $order_type = 'Pickup Order';
-                    // dd($orderInformation->orderInfo->store_pickup_address);
-                    if (strpos($orderInformation->orderInfo->store_pickup_address, ',|') !== false) {
+                    if (strpos($orderInformation->orderInfo->store_pickup_address ?? '', ',|') !== false) {
                         $order_pickup_address = explode(',| ', $orderInformation->orderInfo->store_pickup_address);
                         //removing first element from array, it means name.         
                         $customer_name = array_shift($order_pickup_address);
                         $delivery_address = implode('', $order_pickup_address);
+                    } else {
+                        $delivery_address = $orderInformation->orderInfo->store_pickup_address ?? '';
                     }
                 }
 
@@ -2684,6 +2642,8 @@ class UserController extends Controller
                 $mainArr["customer_name"] = strval(@$customer_name);
                 $mainArr["customer_phone"] = strval(@$mobile_number);
                 $mainArr["delivery_address"] = strval(@$delivery_address);
+                $mainArr["latitude"] = strval(@$order_lat);
+                $mainArr["longitude"] = strval(@$order_lng);
                 $product_original_amount = 0;
                 $product_discount_amount = 0;
                 $total_quantity = 0;
@@ -2697,11 +2657,7 @@ class UserController extends Controller
                         $image_path = asset('assets/frontend/images/image-not-avilable.png');
                     }
 
-                    if ($request->language == 1) {
-                        $title = ($product_info->product_name_fr) ? $product_info->product_name_fr : $product_info->product_name;
-                    } else {
                         $title = $product_info->product_name ?? '';
-                    }
 
                     // if bogo
                     $effectiveQty = ($data->is_bogo) ? floor($data->quantity / 2) : $data->quantity;
@@ -2712,7 +2668,7 @@ class UserController extends Controller
                         $product_discount_amount += $disc_price *  $effectiveQty;
                     }
 
-                    $ratingData = Helper::getProductsRatingOrderId($userData->id, $data->product_id, $orderInformation->id);
+                    $ratingData = Helper::getProductsRatingOrderId($userData ? $userData->id : 0, $data->product_id, $orderInformation->id);
 
                     if ($orderInformation->order_status == 3) {
                         $rating = (@$ratingData->ratings) ? @$ratingData->ratings : '';
@@ -2801,21 +2757,38 @@ class UserController extends Controller
         }
 
         if ($post) {
-            $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
-            $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')->where('id', $request->order_id)->where('user_id', $userData->id)->first();
+            $isGuest = str_starts_with($request->uniqid, 'GUEST_');
+            $guestId = $isGuest ? (int) str_replace('GUEST_', '', $request->uniqid) : 0;
+            $userData = !$isGuest ? DB::table('main_users')->where('uniqid', $request->uniqid)->first() : null;
+
+            $orderInformation = Order::with('order_details', 'orderInfo', 'transcations')
+                ->where('id', $request->order_id)
+                ->when($isGuest, function ($q) use ($guestId) {
+                    $q->where('guest_user_id', $guestId);
+                }, function ($q) use ($userData) {
+                    $q->where('user_id', $userData ? $userData->id : 0);
+                })->first();
 
             //dd($orderInformation);
-            if (!empty($orderInformation)) {
-                foreach ($orderInformation->order_details as $key => $order_detail) {
-                    $order_quantity = $order_detail->quantity;
-                    $varinat_id = $order_detail->variant_id;
+            if (!empty($orderInformation) && (int)$orderInformation->order_status === 1) {
+                $transaction = $orderInformation->transcations;
+                $paymentType = $transaction ? (int)$transaction->payment_type : null;
+                $wasStockDeducted = ((int)$orderInformation->is_stock_updated === 1) || ($paymentType === 3);
 
-                    $varinat_info = ProductVariants::where('id', $varinat_id)->first();
-                    if ($varinat_info != "") {
-                        $varinat_info->sold_qty = ($varinat_info->sold_qty - $order_quantity);
-                        $varinat_info->available_qty = ($varinat_info->available_qty + $order_quantity);
-                        $varinat_info->save();
+                if ($wasStockDeducted) {
+                    foreach ($orderInformation->order_details as $key => $order_detail) {
+                        $order_quantity = (int)$order_detail->quantity;
+                        $varinat_id = $order_detail->variant_id;
+
+                        $varinat_info = ProductVariants::where('id', $varinat_id)->first();
+                        if ($varinat_info != "") {
+                            $varinat_info->sold_qty = max(0, (int)$varinat_info->sold_qty - $order_quantity);
+                            $varinat_info->available_qty = (int)$varinat_info->available_qty + $order_quantity;
+                            $varinat_info->save();
+                        }
                     }
+                    $orderInformation->is_stock_updated = 2;
+                    $orderInformation->save();
                 }
                 $mainArr = [];
                 $order_status = Order::where('id', $orderInformation->id)->update(['order_status' => 4]);
@@ -2866,11 +2839,8 @@ class UserController extends Controller
                 //     Mail::send('emails.orderstatuschanged', $data, function ($message) use ($data, $emaildetail) {
                 //         $message->to($data['sendemail'], 'Liquor')->subject($emaildetail->subject);
                 //         $message->from($data['from_email'], $emaildetail->title);
-                //     });
 
-                // } catch (\Throwable $th) {
                 //     // throw $th;
-                // }
                 $ismail = $this->order_cancel_email($customer_details->first_name, $customer_details->first_name, $sendemail, $order, $message);
 
                 $result['code'] = strval(1);
@@ -2939,11 +2909,7 @@ class UserController extends Controller
 
             if (!empty($orderInformation)) {
                 $order_status = DB::table('order_status')->where('id', $orderInformation->order_status)->first();
-                if ($request->language == 1) {
-                    $status_title = ($order_status->name_fr) ? $order_status->name_fr : $order_status->name;
-                } else {
                     $status_title = $order_status->name;
-                }
 
                 $result['code'] = strval(1);
                 $result['message'] = strval(@$status_title);
@@ -3006,6 +2972,17 @@ class UserController extends Controller
         }
 
         if ($post) {
+            if (str_starts_with($request->uniqid, 'GUEST_')) {
+                $result['code'] = strval(1);
+                $result['message'] = 'no_data_found';
+                $result['result'] = [
+                    'shipping_address' => [],
+                    'billing_address' => [],
+                ];
+                $mainResult = $result;
+                return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
+
             $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
             $UserAddressData = UserAddress::withWhereHas('country', function ($query) {
                 $query->where('status', 1);
@@ -3029,6 +3006,8 @@ class UserController extends Controller
                         'id' => $data->id,
                         'name' => $data->name,
                         'address' => $address,
+                        'latitude' => @$data->latitude ? strval($data->latitude) : '',
+                        'longitude' => @$data->longitude ? strval($data->longitude) : '',
                     ];
                 }
 
@@ -3082,6 +3061,17 @@ class UserController extends Controller
         }
 
         if ($post) {
+            if (str_starts_with($request->uniqid, 'GUEST_')) {
+                $result['code'] = strval(1);
+                $result['message'] = 'no_data_found';
+                $result['result'] = [
+                    'shipping_address' => [],
+                    'billing_address' => [],
+                ];
+                $mainResult = $result;
+                return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+            }
+
             $userData = DB::table('main_users')->where('uniqid', $request->uniqid)->first();
 
             //$userAddress = DB::table('user_address')->where('user_id',$userData->id)->where('status',1)->get();
@@ -3100,15 +3090,14 @@ class UserController extends Controller
                 $query->where('status', 1);
             })->withWhereHas('area', function ($query) {
                 $query->where('status', 1);
-                // })->where([['user_id', $user_id], ['status', 1]])->get();
-            })->where([['user_id', $userData->id], ['status', 1], ['default', 1]])->get();
+            })->where([['user_id', $userData->id], ['status', 1]])->orderBy('default', 'DESC')->get();
 
 
             $mainArr = [];
+            $addressArr = [];
+            $billAddressArr = [];
 
             if (!empty($userAddress)) {
-                $addressArr = [];
-                $billAddressArr = [];
                 foreach ($userAddress as $get_result) {
                     $full_address = $get_result->address ?: '';
                     $full_address .= ($get_result->area->title) ? ', ' . @$get_result->area->title : '';
@@ -3123,14 +3112,22 @@ class UserController extends Controller
                     $addressList['customer_name'] = strval(@$get_result->name);
                     $addressList['customer_phone'] = strval(@$get_result->phone);
                     $addressList['customer_phonecode'] = strval(@$phone_code);
+                    $addressList['address'] = strval(@$get_result->address);
+                    $addressList['city'] = strval(@$get_result->city);
+                    $addressList['zip_code'] = strval(@$get_result->zip_code);
                     $addressList['country_id'] = strval(@$get_result->country_id);
                     $addressList['region_id'] = strval(@$get_result->region_id);
                     $addressList['area_id'] = strval(@$get_result->area_id);
                     $addressList['customer_address'] = strval(@$full_address);
+                    $addressList['is_selected'] = strval(@$get_result->is_selected_address_id ?? 0);
+                    $addressList['latitude'] = @$get_result->latitude ? strval($get_result->latitude) : '';
+                    $addressList['longitude'] = @$get_result->longitude ? strval($get_result->longitude) : '';
                     $addressArr[] = $addressList;
                 }
+            }
 
-                // Process billing addresses
+            // Process billing addresses
+            if (!empty($UserBillAddressData)) {
                 foreach ($UserBillAddressData as $bill_result) {
                     $full_bill_address = $bill_result->address ?: '';
                     $full_bill_address .= ($bill_result->area->title) ? ', ' . @$bill_result->area->title : '';
@@ -3143,15 +3140,21 @@ class UserController extends Controller
                     $billAddress['customer_name'] = strval(@$bill_result->name);
                     $billAddress['customer_phone'] = strval(@$bill_result->phone);
                     $billAddress['customer_phonecode'] = strval(@$bill_phone_code);
+                    $billAddress['address'] = strval(@$bill_result->address);
                     $billAddress['city'] = strval(@$bill_result->city);
                     $billAddress['zip_code'] = strval(@$bill_result->zip_code);
                     $billAddress['country_id'] = strval(@$bill_result->country_id);
                     $billAddress['region_id'] = strval(@$bill_result->region_id);
                     $billAddress['area_id'] = strval(@$bill_result->area_id);
                     $billAddress['customer_address'] = strval(@$full_bill_address);
+                    $billAddress['is_default'] = strval(@$bill_result->default ?? 0);
+                    $billAddress['latitude'] = @$bill_result->latitude ? strval($bill_result->latitude) : '';
+                    $billAddress['longitude'] = @$bill_result->longitude ? strval($bill_result->longitude) : '';
                     $billAddressArr[] = $billAddress;
                 }
+            }
 
+            if (!empty($addressArr) || !empty($billAddressArr)) {
                 $mainArr['address_list'] = $addressArr;
                 $mainArr['billing_address_list'] = $billAddressArr;
 
@@ -3290,6 +3293,69 @@ class UserController extends Controller
         logger()->info($request->type);
 
         if ($post) {
+            if (str_starts_with($request->uniqid, 'GUEST_')) {
+                if ($request->type == 1 || $request->type == 2) {
+                    $validator = \Validator::make($request->all(), [
+                        'name' => 'required',
+                        'phone' => 'required',
+                        'phonecode' => 'required',
+                        'country_id' => 'required',
+                        'region_id' => 'required',
+                        'area_id' => 'required',
+                        'address' => 'required',
+                    ]);
+
+                    if ($validator->fails()) {
+                        return response()->json([
+                            'status_code' => strval(0),
+                            'error' => $validator->messages(),
+                            'data' => null
+                        ], 200);
+                    }
+
+                    $validRegion = DB::table('regions')->where('id', $request->region_id)->where('country_id', $request->country_id)->where('status', 1)->first();
+                    if (!$validRegion) {
+                        return response()->json([
+                            'status_code' => strval(0),
+                            'error' => ['region_id' => ['Selected region does not belong to the selected country.']],
+                            'data' => null
+                        ], 200);
+                    }
+                    $validArea = DB::table('area')->where('id', $request->area_id)->where('region_id', $request->region_id)->where('status', 1)->first();
+                    if (!$validArea) {
+                        return response()->json([
+                            'status_code' => strval(0),
+                            'error' => ['area_id' => ['Selected area does not belong to the selected region.']],
+                            'data' => null
+                        ], 200);
+                    }
+
+                    $result['code'] = strval(1);
+                    $result['message'] = ($request->type == 2) ? 'address_updated_successfully' : 'address_added_successfully';
+                    $result['address_id'] = '0';
+                    $result['bill_address_id'] = '0';
+                    $result['result'] = [
+                        'address_id' => '0',
+                        'bill_address_id' => '0',
+                        'name' => strval($request->name),
+                        'phone' => strval($request->phone),
+                        'phonecode' => strval($request->phonecode),
+                        'address' => strval($request->address),
+                        'city' => strval($request->city ?? ''),
+                        'zip_code' => strval($request->zip_code ?? ''),
+                        'latitude' => strval($request->latitude ?? ''),
+                        'longitude' => strval($request->longitude ?? ''),
+                    ];
+                    $mainResult = $result;
+                    return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+                } else {
+                    $result['code'] = strval(1);
+                    $result['message'] = 'address_removed_successfully';
+                    $mainResult = $result;
+                    return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+                }
+            }
+
             if ($request->type == 2) {
                 $validator = \Validator::make($request->all(), [
                     'name' => 'required',
@@ -3305,6 +3371,23 @@ class UserController extends Controller
                     return response()->json([
                         'status_code' => strval(0),
                         'error' => $validator->messages(),
+                        'data' => null
+                    ], 200);
+                }
+
+                $validRegion = DB::table('regions')->where('id', $request->region_id)->where('country_id', $request->country_id)->where('status', 1)->first();
+                if (!$validRegion) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['region_id' => ['Selected region does not belong to the selected country.']],
+                        'data' => null
+                    ], 200);
+                }
+                $validArea = DB::table('area')->where('id', $request->area_id)->where('region_id', $request->region_id)->where('status', 1)->first();
+                if (!$validArea) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['area_id' => ['Selected area does not belong to the selected region.']],
                         'data' => null
                     ], 200);
                 }
@@ -3347,6 +3430,8 @@ class UserController extends Controller
                     if ($request->has('address')) $editAddress->address = $request->address;
                     if ($request->has('city')) $editAddress->city = $request->city;
                     if ($request->has('zip_code')) $editAddress->zip_code = $request->zip_code;
+                    if ($request->has('latitude')) $editAddress->latitude = $request->latitude;
+                    if ($request->has('longitude')) $editAddress->longitude = $request->longitude;
                     $editAddress->status = 1;
 
 
@@ -3364,9 +3449,20 @@ class UserController extends Controller
                     $editAddress->save();
                 }
 
-
                 $result['code'] = strval(1);
                 $result['message'] = 'address_updated_successfully';
+                $result['address_id'] = strval($editAddress->id);
+                $result['result'] = [
+                    'address_id' => strval($editAddress->id),
+                    'name' => strval($editAddress->name),
+                    'phone' => strval($editAddress->phone),
+                    'phonecode' => strval($editAddress->phonecode),
+                    'address' => strval($editAddress->address),
+                    'city' => strval($editAddress->city),
+                    'zip_code' => strval($editAddress->zip_code),
+                    'latitude' => strval($editAddress->latitude ?? ''),
+                    'longitude' => strval($editAddress->longitude ?? ''),
+                ];
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
             } elseif ($request->type == 1) {
@@ -3384,6 +3480,23 @@ class UserController extends Controller
                     return response()->json([
                         'status_code' => strval(0),
                         'error' => $validator->messages(),
+                        'data' => null
+                    ], 200);
+                }
+
+                $validRegion = DB::table('regions')->where('id', $request->region_id)->where('country_id', $request->country_id)->where('status', 1)->first();
+                if (!$validRegion) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['region_id' => ['Selected region does not belong to the selected country.']],
+                        'data' => null
+                    ], 200);
+                }
+                $validArea = DB::table('area')->where('id', $request->area_id)->where('region_id', $request->region_id)->where('status', 1)->first();
+                if (!$validArea) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['area_id' => ['Selected area does not belong to the selected region.']],
                         'data' => null
                     ], 200);
                 }
@@ -3411,6 +3524,8 @@ class UserController extends Controller
                 $add_address->region_id = $request->region_id;
                 $add_address->zip_code = $request->input('zip_code', '');
                 $add_address->city = $request->input('city', '');
+                $add_address->latitude = $request->input('latitude', null);
+                $add_address->longitude = $request->input('longitude', null);
                 $add_address->status = 1;
 
                 // added on 25 aug
@@ -3429,6 +3544,18 @@ class UserController extends Controller
 
                 $result['code'] = strval(1);
                 $result['message'] = 'address_added_successfully';
+                $result['address_id'] = strval($add_address->id);
+                $result['result'] = [
+                    'address_id' => strval($add_address->id),
+                    'name' => strval($add_address->name),
+                    'phone' => strval($add_address->phone),
+                    'phonecode' => strval($add_address->phonecode),
+                    'address' => strval($add_address->address),
+                    'city' => strval($add_address->city),
+                    'zip_code' => strval($add_address->zip_code),
+                    'latitude' => strval($add_address->latitude ?? ''),
+                    'longitude' => strval($add_address->longitude ?? ''),
+                ];
 
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
@@ -3485,6 +3612,69 @@ class UserController extends Controller
         }
 
         if ($post) {
+            if (str_starts_with($request->uniqid, 'GUEST_')) {
+                if ($request->type == 1 || $request->type == 2) {
+                    $validator = \Validator::make($request->all(), [
+                        'name' => 'required',
+                        'phone' => 'required',
+                        'phonecode' => 'required',
+                        'country_id' => 'required',
+                        'region_id' => 'required',
+                        'area_id' => 'required',
+                        'address' => 'required',
+                    ]);
+
+                    if ($validator->fails()) {
+                        return response()->json([
+                            'status_code' => strval(0),
+                            'error' => $validator->messages(),
+                            'data' => null
+                        ], 200);
+                    }
+
+                    $validRegion = DB::table('regions')->where('id', $request->region_id)->where('country_id', $request->country_id)->where('status', 1)->first();
+                    if (!$validRegion) {
+                        return response()->json([
+                            'status_code' => strval(0),
+                            'error' => ['region_id' => ['Selected region does not belong to the selected country.']],
+                            'data' => null
+                        ], 200);
+                    }
+                    $validArea = DB::table('area')->where('id', $request->area_id)->where('region_id', $request->region_id)->where('status', 1)->first();
+                    if (!$validArea) {
+                        return response()->json([
+                            'status_code' => strval(0),
+                            'error' => ['area_id' => ['Selected area does not belong to the selected region.']],
+                            'data' => null
+                        ], 200);
+                    }
+
+                    $result['code'] = strval(1);
+                    $result['message'] = ($request->type == 2) ? 'address_updated_successfully' : 'address_added_successfully';
+                    $result['address_id'] = '0';
+                    $result['bill_address_id'] = '0';
+                    $result['result'] = [
+                        'address_id' => '0',
+                        'bill_address_id' => '0',
+                        'name' => strval($request->name),
+                        'phone' => strval($request->phone),
+                        'phonecode' => strval($request->phonecode),
+                        'address' => strval($request->address),
+                        'city' => strval($request->city ?? ''),
+                        'zip_code' => strval($request->zip_code ?? ''),
+                        'latitude' => strval($request->latitude ?? ''),
+                        'longitude' => strval($request->longitude ?? ''),
+                    ];
+                    $mainResult = $result;
+                    return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+                } else {
+                    $result['code'] = strval(1);
+                    $result['message'] = 'address_removed_successfully';
+                    $mainResult = $result;
+                    return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
+                }
+            }
+
             if ($request->type == 2) {
                 $validator = \Validator::make($request->all(), [
                     'name' => 'required',
@@ -3500,6 +3690,23 @@ class UserController extends Controller
                     return response()->json([
                         'status_code' => strval(0),
                         'error' => $validator->messages(),
+                        'data' => null
+                    ], 200);
+                }
+
+                $validRegion = DB::table('regions')->where('id', $request->region_id)->where('country_id', $request->country_id)->where('status', 1)->first();
+                if (!$validRegion) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['region_id' => ['Selected region does not belong to the selected country.']],
+                        'data' => null
+                    ], 200);
+                }
+                $validArea = DB::table('area')->where('id', $request->area_id)->where('region_id', $request->region_id)->where('status', 1)->first();
+                if (!$validArea) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['area_id' => ['Selected area does not belong to the selected region.']],
                         'data' => null
                     ], 200);
                 }
@@ -3542,6 +3749,8 @@ class UserController extends Controller
                 if ($request->has('address')) $editAddress->address = $request->address;
                 if ($request->has('city')) $editAddress->city = $request->city;
                 if ($request->has('zip_code')) $editAddress->zip_code = $request->zip_code;
+                if ($request->has('latitude')) $editAddress->latitude = $request->latitude;
+                if ($request->has('longitude')) $editAddress->longitude = $request->longitude;
                 $editAddress->status = 1;
 
                 $editAddress->default = $default;
@@ -3549,6 +3758,18 @@ class UserController extends Controller
 
                 $result['code'] = strval(1);
                 $result['message'] = 'address_updated_successfully';
+                $result['bill_address_id'] = strval($editAddress->id);
+                $result['result'] = [
+                    'bill_address_id' => strval($editAddress->id),
+                    'name' => strval($editAddress->name),
+                    'phone' => strval($editAddress->phone),
+                    'phonecode' => strval($editAddress->phonecode),
+                    'address' => strval($editAddress->address),
+                    'city' => strval($editAddress->city),
+                    'zip_code' => strval($editAddress->zip_code),
+                    'latitude' => strval($editAddress->latitude ?? ''),
+                    'longitude' => strval($editAddress->longitude ?? ''),
+                ];
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
             } elseif ($request->type == 1) {
@@ -3566,6 +3787,23 @@ class UserController extends Controller
                     return response()->json([
                         'status_code' => strval(0),
                         'error' => $validator->messages(),
+                        'data' => null
+                    ], 200);
+                }
+
+                $validRegion = DB::table('regions')->where('id', $request->region_id)->where('country_id', $request->country_id)->where('status', 1)->first();
+                if (!$validRegion) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['region_id' => ['Selected region does not belong to the selected country.']],
+                        'data' => null
+                    ], 200);
+                }
+                $validArea = DB::table('area')->where('id', $request->area_id)->where('region_id', $request->region_id)->where('status', 1)->first();
+                if (!$validArea) {
+                    return response()->json([
+                        'status_code' => strval(0),
+                        'error' => ['area_id' => ['Selected area does not belong to the selected region.']],
                         'data' => null
                     ], 200);
                 }
@@ -3602,6 +3840,8 @@ class UserController extends Controller
                 $add_address->region_id = $request->region_id;
                 $add_address->zip_code = $request->input('zip_code', '');
                 $add_address->city = $request->input('city', '');
+                $add_address->latitude = $request->input('latitude', null);
+                $add_address->longitude = $request->input('longitude', null);
                 $add_address->status = 1;
                 $add_address->default = $default;
 
@@ -3609,6 +3849,18 @@ class UserController extends Controller
 
                 $result['code'] = strval(1);
                 $result['message'] = 'address_added_successfully';
+                $result['bill_address_id'] = strval($add_address->id);
+                $result['result'] = [
+                    'bill_address_id' => strval($add_address->id),
+                    'name' => strval($add_address->name),
+                    'phone' => strval($add_address->phone),
+                    'phonecode' => strval($add_address->phonecode),
+                    'address' => strval($add_address->address),
+                    'city' => strval($add_address->city),
+                    'zip_code' => strval($add_address->zip_code),
+                    'latitude' => strval($add_address->latitude ?? ''),
+                    'longitude' => strval($add_address->longitude ?? ''),
+                ];
 
                 $mainResult = $result;
                 return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
@@ -3658,7 +3910,6 @@ class UserController extends Controller
     //             'error'=>$validator->messages(),
     //             'data' => null
     //         ], 200);
-    //     }
 
     //     $order_id = $request->order_id;
     //     $fileName = 'order_' . $order_id . '.pdf';
@@ -3682,7 +3933,6 @@ class UserController extends Controller
     //                 'message' => 'Order not found',
     //                 'data' => null
     //             ], 404);
-    //         }
 
 
     //         $settings = Setting::find(1);
@@ -3709,8 +3959,6 @@ class UserController extends Controller
     //                     : $data->product_original_amount;
 
     //                 $bogoDiscount += $display_qty * $unit_price;
-    //             }
-    //         }
 
     //         foreach ($orderDetails as $data) {
     //             $display_qty =  $data->quantity;
@@ -3720,7 +3968,6 @@ class UserController extends Controller
     //                 : $data->product_original_amount;
 
     //             $totalAmount += $display_qty * $unit_price;
-    //         }
 
     //         // Tax calculation
     //         $discountAmount = $orderData->discount_amount ?? 0;
@@ -3742,10 +3989,8 @@ class UserController extends Controller
     //         // Make directory if not exists
     //         if (!is_dir($directory)) {
     //             mkdir($directory, 0777, true);
-    //         }
 
     //         file_put_contents($filePath, $pdf->output());
-    //     }
 
     //     // Generate public URL
     //     // $publicUrl = asset('storage/uploads/invoices/' . $fileName);
@@ -3759,7 +4004,6 @@ class UserController extends Controller
     //         ]
     //     ], 200);
 
-    // }
 
 
     /**

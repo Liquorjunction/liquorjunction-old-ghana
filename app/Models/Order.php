@@ -17,7 +17,6 @@ class Order extends Model
         'transaction_id',
         'supplier_id',
         'order_id',
-        'delivery_address_id',
         'delivery_address',
         'billing_address',
         'isSameAddress',
@@ -39,6 +38,8 @@ class Order extends Model
         'status',
         'is_stock_updated', 
         'user_id',
+        'client_type',
+        'guest_user_id',
         'created_at', 
         'updated_at' 
     ];
@@ -69,7 +70,23 @@ class Order extends Model
     {
         return $this->belongsTo(MainUser::class);
     }
-    
+
+    public function guestUser()
+    {
+        return $this->belongsTo(GuestUser::class, 'guest_user_id');
+    }
+
+    public function isGuest(): bool
+    {
+        return $this->client_type === 'guest' || !empty($this->guest_user_id);
+    }
+
+    public function isRegistered(): bool
+    {
+        return $this->client_type === 'registered' || (!empty($this->user_id) && empty($this->guest_user_id));
+    }
+
+
     public static function getTopSellingProduct(){
         $top_product_count = DB::table('order_detail')->leftjoin('order','order.id','=','order_detail.order_id')->selectRaw('product_id, count(product_id) as number_of_product')->groupBy('product_id')->where('order.status','!=',4)->orderBy('number_of_product','desc')->get();
         return $top_product_count;

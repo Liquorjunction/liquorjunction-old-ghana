@@ -12,7 +12,7 @@
         $product_title = $result->product_name;
         $image_not_found = 'Image not available';
     }else{
-        $product_title = $result->product_name_fr;
+        $product_title = $result->product_name;
         $image_not_found = 'Image non disponible';
     }   
     
@@ -45,10 +45,10 @@
             <span class="text-sm grey-text">{{@$result->variant_size? $result->variant_size.' '.$product_unit :''}}</span>
             <div class="price-wrapper">
                 @if($result->variant_discounted_price=='' || $result->variant_discounted_price==0)
-                    <span class="sell-price"> {{@$result->variant_price? $result->variant_price.Helper::Settings( 'currency_symbol') :''}}</span>                                        
+                    <span class="sell-price"> {{@$result->variant_price? Helper::numberFormat($result->variant_price).Helper::Settings( 'currency_symbol') :''}}</span>                                        
                 @else
-                    <span class="sell-price"> {{@$result->variant_discounted_price?    $result->variant_discounted_price.Helper::Settings( 'currency_symbol') :''}}</span>
-                    <span class="original-price">{{@$result->variant_price? $result->variant_price.Helper::Settings( 'currency_symbol') :''}}</span>
+                    <span class="sell-price"> {{@$result->variant_discounted_price? Helper::numberFormat($result->variant_discounted_price).Helper::Settings( 'currency_symbol') :''}}</span>
+                    <span class="original-price">{{@$result->variant_price? Helper::numberFormat($result->variant_price).Helper::Settings( 'currency_symbol') :''}}</span>
                 @endif
             </div>
             @if(!empty($result->average_rating))

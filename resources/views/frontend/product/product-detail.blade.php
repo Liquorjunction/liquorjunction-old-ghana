@@ -156,19 +156,7 @@ video::-webkit-media-controls-timeline {
 </style>
     @include('sweetalert::alert')
     @php
-        if (session::get('language') == 1) {
-            $product_title = $product_info->product_name;
-            $category_title = $product_info->get_category->title;
-            $product_short_description = $product_info->short_description;
-            $product_long_description = $product_info->description;
-            $brand_name = $product_info->get_brand_details->title;
-        } else {
-            $product_title = @isset($product_info->product_name_fr) ? $product_info->product_name_fr : $product_info->product_name;
-            $product_short_description = $product_info->short_description_fr ? $product_info->short_description_fr : $product_info->short_description;
-            $product_long_description = $product_info->page_content_fr ? $product_info->page_content_fr : $product_info->description;
-            $category_title = $product_info->get_category->title_fr ? $product_info->get_category->title_fr : $product_info->get_category->title;
-            $brand_name = $product_info->get_brand_details->title_fr ? $product_info->get_brand_details->title_fr : $product_info->get_brand_details->title;
-        }
+        $product_title = $product_info->product_name; $category_title = $product_info->get_category->title; $product_short_description = $product_info->short_description; $product_long_description = $product_info->description; $brand_name = $product_info->get_brand_details->title;
         $user_id = isset(
             auth()
                 ->guard('user')
@@ -189,7 +177,7 @@ video::-webkit-media-controls-timeline {
                     <li class="breadcrumb-item"><a href="{{ route('frontend.home') }}">{{ @Helper::language('home') }}</a>
                     </li>
                     <li class="breadcrumb-item" aria-current="page"><a
-                            href="{{ route('productlist', ['id' => Helper::encodeUrl($product_info->category_id)]) }}">{{ $category_title }}</a>
+                            href="{{ route('products', ['categories' => Helper::encodeFilterId($product_info->category_id)]) }}">{{ $category_title }}</a>
                     </li>
                     <li class="breadcrumb-item active" aria-current="page">{{ $product_title }} </li>
                 </ul>
@@ -252,7 +240,7 @@ video::-webkit-media-controls-timeline {
                                 </div>
                                 <div class="product-detail-next common-btn-next"></div>
                                 <div class="product-detail-prev common-btn-prev"></div>
-                                <span class="available" id="available">
+                                <span class="available" id="available" @if($product_info->get_product_variants[0]->available_qty <= 0) style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 6px 14px; font-weight: 600;" @endif>
                                     {{-- @if ($product_info->get_product_variants[0]->variant_qty > 0) --}}
                                     @if ($product_info->get_product_variants[0]->available_qty > 0)
                                         {{ 'Available' }}
@@ -268,6 +256,12 @@ video::-webkit-media-controls-timeline {
                                 @endif
 
                                 @if ($offerDetails && !$bogoStatus)
+                                    @php
+                                        $variant0 = $product_info->get_product_variants[0] ?? null;
+                                        $var0_price = $variant0 ? floatval($variant0->variant_price) : 0;
+                                        $showOfferBadge = ($offerDetails['offer_type'] !== 'flat' || $var0_price > floatval($offerDetails['discount_amount']));
+                                    @endphp
+                                    @if ($showOfferBadge)
                                     <span class="offer" id="offer">
                                             @if ($offerDetails['offer_type'] === 'flat')
                                                 Flat {{ intval($offerDetails['discount_amount']) }} {{ Helper::Settings('currency_symbol') }} Off
@@ -275,6 +269,7 @@ video::-webkit-media-controls-timeline {
                                                 {{ intval($offerDetails['discount_amount']) }}% Off
                                             @endif
                                     </span>
+                                    @endif
                                 @endif
 
                             </div>
@@ -371,9 +366,11 @@ video::-webkit-media-controls-timeline {
                                 //Offer
                                 if ($offerDetails && !$bogoStatus) {
                                     if ($offerDetails['offer_type'] === 'flat') {
-                                        $final_price = max(0, $original_price - intval($offerDetails['discount_amount']));
+                                        if ($original_price > floatval($offerDetails['discount_amount'])) {
+                                            $final_price = max(0, $original_price - floatval($offerDetails['discount_amount']));
+                                        }
                                     } elseif ($offerDetails['offer_type'] === 'percentage') {
-                                        $final_price = max(0, $original_price - ($original_price * intval($offerDetails['discount_amount']) / 100));
+                                        $final_price = max(0, $original_price - ($original_price * floatval($offerDetails['discount_amount']) / 100));
                                     }
                                 }
                             @endphp
@@ -381,12 +378,12 @@ video::-webkit-media-controls-timeline {
                             <div class="product-pricing text-start">
                                 <h5>
                                     <originalprice id="discounted-price">
-                                        {{ $final_price }} {{ Helper::Settings('currency_symbol') }}
+                                        {{ Helper::numberFormat($final_price) }} {{ Helper::Settings('currency_symbol') }}
                                     </originalprice>
 
                                     @if ($final_price < $original_price)
                                         <span id="orignal-price">
-                                            {{ $original_price }} {{ Helper::Settings('currency_symbol') }}
+                                            {{ Helper::numberFormat($original_price) }} {{ Helper::Settings('currency_symbol') }}
                                         </span>
                                     @endif
                                 </h5>
@@ -412,11 +409,13 @@ video::-webkit-media-controls-timeline {
                                     @foreach ($product_info->get_product_variants as $key => $variant_result)
                                         <div class="check-group">
                                             <input class="form-check-input" type="radio"
-                                                data-id="{{ Helper::encodeUrl($variant_result->id) }}" name="pack_size"
+                                                data-id="{{ Helper::encodeUrl($variant_result->id) }}"
+                                                data-available-qty="{{ $variant_result->available_qty }}"
+                                                name="pack_size"
                                                 id="pack-size{{ Helper::encodeUrl($variant_result->id) }}"
                                                 @if ($key == 0) checked="checked" @endif
                                                 value="{{ $variant_result->id }}">
-                                            <label for="pack-size-1"
+                                            <label for="pack-size{{ Helper::encodeUrl($variant_result->id) }}"
                                                 onclick="varinatPice('{{ Helper::encodeUrl($variant_result->id) }}');">
                                                 {{ @$variant_result->variant_size ?: '' }}
                                                 {{ Helper::getUnitById($variant_result->variant_uof) }}</label>
@@ -427,14 +426,16 @@ video::-webkit-media-controls-timeline {
                         </div>
                         <?php
                         $style = 'none';
-                        if ($product_info->get_product_variants[0]->available_qty > 0) {
+                        $first_variant = $product_info->get_product_variants[0] ?? null;
+                        $first_available_qty = $first_variant ? (int)$first_variant->available_qty : 0;
+                        if ($first_available_qty > 0) {
                             $style = 'block';
                         }
                         $varinat_qty = 1;
                         if (!empty($cartData) && $cartData->quantity!="") {
                             $varinat_qty = $cartData->quantity;
-                        }else if(@Helper::getCartQuantity($product_info->get_product_variants[0]->id)){
-                            $varinat_qty = Helper::getCartQuantity($product_info->get_product_variants[0]->id);
+                        }else if($first_variant && @Helper::getCartQuantity($first_variant->id)){
+                            $varinat_qty = Helper::getCartQuantity($first_variant->id);
                         }
                         ?>
                         <div style="display: <?php echo $style; ?>" id="div-cart">
@@ -442,8 +443,10 @@ video::-webkit-media-controls-timeline {
                                 <span class="counter mb-0">
 
                                     <input class="counter__input" type="text" value="{{@$varinat_qty}}" name="counter"
-                                        size="5" readonly="readonly" />
-                                    <a class="counter__increment" href="javascript:void(0)">
+                                        size="5" readonly="readonly" data-available-qty="{{ $first_available_qty }}" />
+                                    <a class="counter__increment" href="javascript:void(0)"
+                                        data-id="{{ $first_variant ? $first_variant->id : '' }}"
+                                        data-available-qty="{{ $first_available_qty }}">
                                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
                                             xmlns="http://www.w3.org/2000/svg">
                                             <g id="plus">
@@ -591,11 +594,7 @@ video::-webkit-media-controls-timeline {
                                 @php
                                     $fav_data = Helper::userFavoriteProduct($result->id);
                                     $product_title = '';
-                                    if (session::get('language') == 1) {
-                                        $product_title = $result->product_name;
-                                    } else {
-                                        $product_title = $result->product_name_fr ? $result->product_name_fr : $result->product_name;
-                                    }
+                                    $product_title = $result->product_name;
                                     $product_image = $result->get_product_images->first();
                                     $product_variant = $result->get_product_variants->first();
                                     $product_unit = Helper::getUnitById($product_variant->variant_uof);
@@ -650,7 +649,7 @@ video::-webkit-media-controls-timeline {
                                                 </div>
                                             @endif
 
-                                            @if ($result->offer_status && !$result->bogo_status)
+                                            @if ($result->offer_status && !$result->bogo_status && ($result->offer_type !== 'flat' || ($product_variant && $product_variant->variant_price > floatval($result->discount_amount))))
                                                 <div class="mb-1 mt-1">
                                                     <span class="offer" id="offer">
                                                         @if ($result->offer_type === 'flat')
@@ -695,23 +694,25 @@ video::-webkit-media-controls-timeline {
 
                                                         if ($result->offer_status && !$result->bogo_status) {
                                                             if ($result->offer_type === 'flat') {
-                                                                $final_price = max(0, $original_price - $result->discount_amount);
+                                                                if ($original_price > floatval($result->discount_amount)) {
+                                                                    $final_price = max(0, $original_price - floatval($result->discount_amount));
+                                                                }
                                                             } elseif ($result->offer_type === 'percentage') {
-                                                                $final_price = max(0, $original_price - ($original_price * $result->discount_amount / 100));
+                                                                $final_price = max(0, $original_price - ($original_price * floatval($result->discount_amount) / 100));
                                                             }
                                                         }
                                                     @endphp
 
                                                     @if($final_price < $original_price)
                                                         <span class="sell-price">
-                                                            {{ $final_price }}{{ Helper::Settings('currency_symbol') }}
+                                                            {{ Helper::numberFormat($final_price) }}{{ Helper::Settings('currency_symbol') }}
                                                         </span>
                                                         <span class="original-price">
-                                                            {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                                            {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                                         </span>
                                                     @else
                                                         <span class="sell-price">
-                                                            {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                                            {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                                         </span>
                                                     @endif
                                             </div>
@@ -727,6 +728,8 @@ video::-webkit-media-controls-timeline {
 
                                             @if ($available_qty>0)
                                                 <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}"  data-bogo_status="{{ $result->bogo_status}}" data-offer_status="{{ $result->offer_status}}" class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                            @else
+                                                <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                             @endif
 
                                         </div>
@@ -772,11 +775,7 @@ video::-webkit-media-controls-timeline {
                                     @php
                                     $favData = Helper::userFavoriteProduct($result->id);
                                         $product_title = '';
-                                        if (session::get('language') == 1) {
-                                            $product_title = $result->product_name;
-                                        } else {
-                                            $product_title = $result->product_name_fr ? $result->product_name_fr : $result->product_name;
-                                        }
+                                        $product_title = $result->product_name;
                                         $product_image = $result->get_product_images->first();
                                         $product_variant = $result->get_product_variants->first();
                                         $product_unit = Helper::getUnitById($product_variant->variant_uof);
@@ -830,7 +829,7 @@ video::-webkit-media-controls-timeline {
                                                     </div>
                                                 @endif
 
-                                                @if ($result->offer_status && !$result->bogo_status)
+                                                @if ($result->offer_status && !$result->bogo_status && ($result->offer_type !== 'flat' || ($product_variant && $product_variant->variant_price > floatval($result->discount_amount))))
                                                     <div class="mb-1 mt-1">
                                                         <span class="offer" id="offer">
                                                             @if ($result->offer_type === 'flat')
@@ -877,23 +876,25 @@ video::-webkit-media-controls-timeline {
 
                                                         if ($result->offer_status && !$result->bogo_status) {
                                                             if ($result->offer_type === 'flat') {
-                                                                $final_price = max(0, $original_price - $result->discount_amount);
+                                                                if ($original_price > floatval($result->discount_amount)) {
+                                                                    $final_price = max(0, $original_price - floatval($result->discount_amount));
+                                                                }
                                                             } elseif ($result->offer_type === 'percentage') {
-                                                                $final_price = max(0, $original_price - ($original_price * $result->discount_amount / 100));
+                                                                $final_price = max(0, $original_price - ($original_price * floatval($result->discount_amount) / 100));
                                                             }
                                                         }
                                                     @endphp
 
                                                     @if($final_price < $original_price)
                                                         <span class="sell-price">
-                                                            {{ $final_price }}{{ Helper::Settings('currency_symbol') }}
+                                                            {{ Helper::numberFormat($final_price) }}{{ Helper::Settings('currency_symbol') }}
                                                         </span>
                                                         <span class="original-price">
-                                                            {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                                            {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                                         </span>
                                                     @else
                                                         <span class="sell-price">
-                                                            {{ $original_price }}{{ Helper::Settings('currency_symbol') }}
+                                                            {{ Helper::numberFormat($original_price) }}{{ Helper::Settings('currency_symbol') }}
                                                         </span>
                                                     @endif
                                                 </div>
@@ -908,6 +909,8 @@ video::-webkit-media-controls-timeline {
                                                     class="add-bucket" title="{{Helper::language('add_to_cart')}}"><i class="icon-bucket"></i></a> --}}
                                                 @if ($available_qty>0)
                                                     <a style="display: <?php echo $adisplay ; ?>;" title="{{Helper::language('add_to_cart')}}"  data-product-id="{{ Helper::encodeUrl($product_id) }}"  data-variant-id="{{ $variant_id }}" data-bogo_status="{{ $result->bogo_status}}" data-offer_status="{{ $result->offer_status}}" class="add-bucket"  href="javascript:void(0);"><i class="icon-bucket"></i></a>
+                                                @else
+                                                    <span class="add-bucket" style="background-color: #e53935; color: #fff; border-radius: 50px; padding: 4px 10px; font-size: 10px; font-weight: 600; text-transform: uppercase; width: auto; height: auto; line-height: 1.4; cursor: default;">Out of Stock</span>
                                                 @endif
 
                                             </div>
@@ -980,26 +983,37 @@ video::-webkit-media-controls-timeline {
   <script src="https://cdnjs.cloudflare.com/ajax/libs/elevatezoom/3.0.8/jquery.elevatezoom.min.js"></script>
     <script>
         function varinatPice(id) {
-            $("input[name='pack_size']").removeAttr('checked');;
-            $("#pack-size" + id).attr('checked', 'checked');
+            $("input[name='pack_size']").prop('checked', false).removeAttr('checked');
+            $("#pack-size" + id).prop('checked', true).attr('checked', 'checked');
             $.ajax({
                 url: "{{ route('productVariantPrice') }}?variantId=" + id,
                 success: function(response) {                   
                     if (response.discounted_price != "" && response.discounted_price != "0.00" && response.discounted_price != "0") {
-                        $("#discounted-price").text(response.discounted_price +
+                        $("#discounted-price").text(parseFloat(response.discounted_price).toFixed(2) +
                         " {{ Helper::Settings('currency_symbol') }}");
 
-                        $("#orignal-price").text(response.orignal_price +
+                        $("#orignal-price").text(parseFloat(response.orignal_price).toFixed(2) +
                             " {{ Helper::Settings('currency_symbol') }}");
                     } else {
-                        $("#discounted-price").text(response.orignal_price +
+                        $("#discounted-price").text(parseFloat(response.orignal_price).toFixed(2) +
                         " {{ Helper::Settings('currency_symbol') }}");
                         $("#orignal-price").text("");
                     }
                     $("#varinat_orignal_price").val(response.orignal_price);
                     $("#variant_disc_price").val(response.discounted_price);
+                    if (response.available_qty !== undefined) {
+                        var availQty = parseInt(response.available_qty);
+                        $("#pack-size" + id).attr('data-available-qty', availQty).data('available-qty', availQty);
+                        $(".counter__input").attr('data-available-qty', availQty).data('available-qty', availQty);
+                        $(".counter__increment").attr('data-available-qty', availQty).data('available-qty', availQty);
+                        $(".counter__increment").attr('data-id', $("#pack-size" + id).val());
+                        var curVal = parseInt($(".counter__input").val()) || 1;
+                        if (curVal > availQty && availQty > 0) {
+                            $(".counter__input").val(availQty);
+                        }
+                    }
                     if (response.product_stock == true) {
-                        $("#available").text('Available');
+                        $("#available").text('Available').css({'background-color': '', 'color': '', 'border-radius': '', 'padding': '', 'font-weight': ''});
                         $("#div-cart").css("display", "block");
                         $("#add-to-bucket").css({
                             'pointer-events': ''
@@ -1008,7 +1022,7 @@ video::-webkit-media-controls-timeline {
                             'pointer-events': ''
                         });
                     } else {
-                        $("#available").text('Out of Stock');
+                        $("#available").text('Out of Stock').css({'background-color': '#e53935', 'color': '#fff', 'border-radius': '50px', 'padding': '6px 14px', 'font-weight': '600'});
                         $("#div-cart").css("display", "none");
                         $("#add-to-bucket").css({
                             'pointer-events': 'none'
@@ -1020,50 +1034,20 @@ video::-webkit-media-controls-timeline {
                     if (response.is_in_cart == true) {
                         $("#go-to-cart").show();
                         $("#add-to-bucket").hide();
+                        $(".counter__input").val(response.cart_qty || 1);
                     }else{
                         $("#go-to-cart").hide();
                         $("#add-to-bucket").show();
+                        $(".counter__input").val(1);
                     }
                 }
             });
         }
 
         function productFav(product_id, status) {
-            var status = status;
-            var user_id = $("#user_id").val();
-            if (user_id) {
-                action_url = "{{ route('productfav') }}";
-            } else {
-                var url = "{{ route('websitelogin') }}";
-                window.location.href = url;
+            if (typeof toggleProductFav === 'function') {
+                return toggleProductFav(product_id, status);
             }
-            var csrf = "{{ csrf_token() }}";
-            $.ajax({
-                url: action_url,
-                data: {
-                    'user_id': user_id,
-                    'product_id': product_id,
-                    'status': status
-                },
-                headers: {
-                    'X-CSRF-TOKEN': csrf
-                },
-                type: "POST",
-
-                beforeSend: function() {
-                    $(".loader").fadeIn();
-                    $('.loader').css("visibility", "visible");
-                },
-                success: function(response) {
-                    // return false;
-                    if (user_id != '') {
-                        location.reload();
-                    } else {
-                        location.href = "{{ route('websitelogin') }}";
-                    }
-                },
-            });
-
         }
 
         function cartAdd(product_id) {

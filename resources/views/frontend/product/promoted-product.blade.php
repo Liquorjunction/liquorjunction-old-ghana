@@ -31,7 +31,7 @@
                                         <h5 class="mb-2">{{@$product->product_name}}</h5>
                                         <p>{{@$product->short_description}}</p>
                                          @if(!empty($user_id))
-                                         <h6 class="mb-0 text-black">{{@$setting->currency_symbol}}{{ isset($product->discount_price) ? $product->discount_price : $product->retail_price}}<span class="d-inline-block body-normal disable-price">{{@$setting->currency_symbol}}{{@$product->retail_price}}</span></h6>
+                                         <h6 class="mb-0 text-black">{{@$setting->currency_symbol}}{{ Helper::numberFormat(isset($product->discount_price) ? $product->discount_price : $product->retail_price) }}<span class="d-inline-block body-normal disable-price">{{@$setting->currency_symbol}}{{ Helper::numberFormat(@$product->retail_price) }}</span></h6>
                                          @else
                                          <!-- <h6 class="mb-0 text-red">Login For Price</h6> -->
                                          <button class="text-red small-common-btn hvr-radial-out">Login For Price</button>
@@ -51,40 +51,9 @@
  <script src="{{ asset('assets/frontend/js/jquery.min.js') }}"></script>
     <script type="text/javascript">
     	function productFav(product_id,status) {
-      	// alert()
-        var status = status;
-        var user_id = $("#user_id").val();
-        // alert(user_id);
-        if (user_id) {
-            // alert('ttt')
-        action_url = "{{ route('productfav') }}";
-        }else{
-            // alert('ttt25')
-            var url = "{{route('websitelogin')}}";
-            window.location.href = url;
-        
+            if (typeof toggleProductFav === 'function') {
+                return toggleProductFav(product_id, status);
+            }
         }
-        var csrf = "{{ csrf_token() }}";
-        $.ajax({
-                            url: action_url,
-                            data: {'user_id':user_id,'product_id':product_id,'status':status},
-                            headers: {
-                                'X-CSRF-TOKEN': csrf
-                            },
-                            type: "POST",
-                    
-                             beforeSend: function(){
-                                    $(".loader").fadeIn();
-                                    $('.loader').css("visibility", "visible");
-                                },
-                            success: function (response) 
-                            {
-                                $('.loader').css("visibility", "visible");
-                                // return false;
-                                location.reload();
-                            },
-                        });
-
-    }
     </script>
 @endsection

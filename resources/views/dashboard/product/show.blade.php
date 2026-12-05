@@ -59,16 +59,11 @@
 
                             <tr>
                                 <tbody>
-                                    <th>{!! __('backend.product_name') !!} [EN]</th>
+                                    <th>{!! __('backend.product_name') !!}</th>
                                     <td> {{ @$productData->product_name?:"-" }}</td>
                                 </tbody>
                             </tr>
-                            <tr>
-                                <tbody>
-                                    <th>{!! __('backend.product_name') !!} [FR]</th>
-                                    <td>{{ @$productData->product_name_fr?:"-" }}</td>
-                                </tbody>
-                            </tr>
+                            
                             <tr>
                                 <tbody>
                                     <th>Brand</th>
@@ -94,7 +89,7 @@
                                         <th>#</th>
                                         <th>Size</th>
                                         <th>Price</th>
-                                        <th>Qty</th>
+                                        <th>Available Qty</th>
                                         {{-- <th>Discounted Price</th> --}}
                                     </tr>
                                     @foreach (@$productData->get_product_variants as $key => $variant)
@@ -104,7 +99,7 @@
                                             {{@$variant->variant_size}} {{@$variant->get_uof_data->title}}
                                         </td>
                                         <td> {{@$variant->variant_price}} {{ @$settings->currency_symbol }}</td>
-                                        <td>{{ @$variant->variant_qty }}</td>
+                                        <td>{{ isset($variant->available_qty) ? $variant->available_qty : max((int)@$variant->variant_qty - (int)@$variant->sold_qty, 0) }}</td>
                                         {{-- <td> {{@$variant->variant_discounted_price}} {{ @$settings->currency_symbol }}</td> --}}
                                     </tr>
                                     @endforeach
@@ -175,39 +170,22 @@
 
                             <tr>
                                 <tbody>
-                                    <th>Is Offer?</th>
-                                    <td>{{ (@$productData->offer==1)?"Yes":"No" }}</td>
-                                </tbody>
-                            </tr>
-
-                            <tr>
-                                <tbody>
-                                    <th>Short Description [EN]</th>
+                                    <th>Short Description</th>
                                     <td colspan="4">{{ @$productData->short_description?:"-" }}</td>
                                 </tbody>
                             </tr>
 
 
-                            <tr>
-                                <tbody>
-                                    <th>Short Description [FR]</th>
-                                    <td colspan="4">{{ @$productData->short_description_fr?:"-" }}</td>
-                                </tbody>
-                            </tr>
+                            
 
                             <tr>
                                 <tbody>
-                                    <th>Long Description [EN]</th>
+                                    <th>Long Description</th>
                                     <td colspan="4">{!! @$productData->description?:"-" !!}</td>
                                 </tbody>
                             </tr>
 
-                            <tr>
-                                <tbody>
-                                    <th>Long Description [FR]</th>
-                                    <td colspan="4">{!! @$productData->page_content_fr?:"-" !!}</td>
-                                </tbody>
-                            </tr>
+                            
                             <tr>
                                 <tbody>
                                     <th>Created Date</th>

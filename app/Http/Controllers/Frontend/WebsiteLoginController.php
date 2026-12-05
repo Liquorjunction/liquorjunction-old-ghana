@@ -51,70 +51,36 @@ class WebsiteLoginController extends Controller
         $this->user_id = isset(auth()->guard('user')->user()->id) ? auth()->guard('user')->user()->id : '';
     }
 
+    public function getLoginRedirectUrl()
+    {
+        if (Session::has('buy_now_info') || Session::get('checkout_value') == 1 || str_contains((string)Session::get('url.intended'), '/checkout')) {
+            Session::forget('url.intended');
+            return route('checkout');
+        } elseif (Session::has('url.intended')) {
+            return Session::pull('url.intended');
+        }
+        return route('frontend.home');
+    }
+
     public function redirectToGoogle()
     {
         return Socialite::driver('google')->stateless()->redirect();
     }
 
     /**
-     * Show the guest user login page.
+     * Show the guest user login page (Bypassed: redirects directly to checkout in guest mode).
      */
     public function showGuestLoginForm()
     {
-        $redirectTo = url()->previous();
-        return view('frontend.auth.guest_login', compact('redirectTo'));
+        return redirect()->route('checkout', ['mode' => 'guest']);
     }
 
     /**
-     * Handle guest user login and store in MainUser table.
+     * Handle guest user login - redirects directly to checkout in guest mode (No OTP / no MainUser creation).
      */
     public function guestLogin(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
-            'age' => 'required|integer|min:18',
-            'email' => 'required|email|max:255|unique:main_users,email',
-            'phone' => 'required|string|max:20|unique:main_users,phone',
-        ]);
-
-        if ($validator->fails()) {
-            return redirect()->back()->withErrors($validator)->withInput();
-        }
-
-        $uniqid = uniqid();
-        $otp = mt_rand(1000, 9999);
-        $otp_expire_time = now()->addMinutes(5);
-
-        $user = MainUser::create([
-            'uniqid' => $uniqid,
-            'name' => $request->name,
-            'age' => $request->age,
-            'email' => $request->email,
-            'phone' => $request->phone,
-            'is_guest_user' => true,
-            'status' => 2, // Pending verification
-            'is_verify_user' => 0,
-            'otp' => $otp,
-            'otp_expire_time' => $otp_expire_time,
-        ]);
-
-        // Send OTP via email (reuse logic from websiteRegister)
-        $logo = \Config::get('app.url') . 'public/assets/dashboard/images/liquor.png';
-        $url_link = \URL::to("/");
-        $url = $url_link . '/';
-        $email = $user->email;
-        $name = $user->name;
-        try {
-            $this->attachment_otp_email($email, $otp, $name, $url, $logo);
-        } catch (\Exception $e) {
-            // Log error if needed
-        }
-
-        // Store guest user id in session for OTP verification
-        session(['guest_otp_user_id' => $user->id]);
-
-        // Redirect to guest OTP verification page (create this route/view)
-        return redirect()->route('websitesendotp');
+        return redirect()->route('checkout', ['mode' => 'guest']);
     }
     public function handleGoogleCallback()
     {
@@ -135,9 +101,13 @@ class WebsiteLoginController extends Controller
             if ($finduser) {
 
                 Auth::guard('user')->login($finduser);
+                Helper::afterLoginAddUserCartItemData();
+                try {
+                    app(\App\Services\GuestUserService::class)->linkGuestOrdersToUser($finduser);
+                } catch (\Throwable $e) {}
 
                 session()->flash('success', 'Login successfully');
-                return redirect()->route('frontend.home');
+                return redirect()->to($this->getLoginRedirectUrl());
             } else {
                 $userExist = MainUser::where(function ($query) use ($user) {
                     if (!empty($user->email)) {
@@ -183,8 +153,12 @@ class WebsiteLoginController extends Controller
                 ]);
 
                 Auth::guard('user')->login($newUser);
+                Helper::afterLoginAddUserCartItemData();
+                try {
+                    app(\App\Services\GuestUserService::class)->linkGuestOrdersToUser($newUser);
+                } catch (\Throwable $e) {}
                 session()->flash('success', 'Login successfully');
-                return redirect()->route('frontend.home')->with('key', $newUser);
+                return redirect()->to($this->getLoginRedirectUrl())->with('key', $newUser);
             }
         } catch (Exception $e) {
             // dd($e->getMessage());
@@ -214,8 +188,9 @@ class WebsiteLoginController extends Controller
 
             if ($finduser) {
                 Auth::guard('user')->login($finduser);
+                Helper::afterLoginAddUserCartItemData();
                 session()->flash('success', 'Login successfully');
-                return redirect()->route('frontend.home');
+                return redirect()->to($this->getLoginRedirectUrl());
             } else {
 
                 $userExist = MainUser::where(function ($query) use ($user) {
@@ -263,8 +238,12 @@ class WebsiteLoginController extends Controller
                 ]);
 
                 Auth::guard('user')->login($newUser);
+                Helper::afterLoginAddUserCartItemData();
+                try {
+                    app(\App\Services\GuestUserService::class)->linkGuestOrdersToUser($newUser);
+                } catch (\Throwable $e) {}
                 session()->flash('success', 'Login successfully');
-                return redirect()->route('frontend.home');
+                return redirect()->to($this->getLoginRedirectUrl());
             }
         } catch (Exception $e) {
             // dd($e->getMessage());
@@ -295,9 +274,13 @@ class WebsiteLoginController extends Controller
             if ($finduser) {
 
                 Auth::guard('user')->login($finduser);
+                Helper::afterLoginAddUserCartItemData();
+                try {
+                    app(\App\Services\GuestUserService::class)->linkGuestOrdersToUser($finduser);
+                } catch (\Throwable $e) {}
 
                 session()->flash('success', 'Login successfully');
-                return redirect()->route('frontend.home');
+                return redirect()->to($this->getLoginRedirectUrl());
             } else {
 
                 $userExist = MainUser::where(function ($query) use ($appleUser) {
@@ -345,9 +328,13 @@ class WebsiteLoginController extends Controller
                 ]);
 
                 Auth::guard('user')->login($newUser);
+                Helper::afterLoginAddUserCartItemData();
+                try {
+                    app(\App\Services\GuestUserService::class)->linkGuestOrdersToUser($newUser);
+                } catch (\Throwable $e) {}
 
                 session()->flash('success', 'Login successfully');
-                return redirect()->route('frontend.home')->with('key', $newUser);
+                return redirect()->to($this->getLoginRedirectUrl())->with('key', $newUser);
             }
         } catch (Exception $e) {
             session()->flash('error', 'Something went wrong. Please try again.');
@@ -407,7 +394,8 @@ class WebsiteLoginController extends Controller
             // Validation rules
             if ($isGuest) {
                 $rules = [
-                    'name' => ['required', 'min:3', 'max:30'],
+                    'email' => ['required', 'email', 'max:255'],
+                    'phone' => ['required', 'string', 'min:8', 'max:20'],
                 ];
             } else {
                 $rules = [
@@ -433,6 +421,7 @@ class WebsiteLoginController extends Controller
                     ],
                 ];
             }
+            $rules['g-recaptcha-response'] = [new \App\Rules\ReCaptchaRule('register')];
             $messages = [
                 'first_name.required' => \Helper::language('first_name_required'),
                 'first_name.min' => \Helper::language('first_name_min_valiadation_msg'),
@@ -467,190 +456,76 @@ class WebsiteLoginController extends Controller
             $userExist = null;
             $checkout_value = Session::get('checkout_value') ? Session::get('checkout_value') : 0;
             // Check if user exists
-            if($request->has('is_guest_user')){
-                $value = trim($request->email);
+            if ($request->has('is_guest_user')) {
+                $emailVal = strtolower(trim((string)$request->email));
+                $phoneVal = trim((string)$request->phone);
+                $phoneCode = $request->phone_code ?: '233';
 
-                $email = null;
-                $phone = null;
-
-                if (filter_var($value, FILTER_VALIDATE_EMAIL)) {
-                    $email = $value;
-                } elseif (preg_match('/^[0-9]{8,15}$/', $value)) {
-                    $phone = $value;
-                }
-
-                $userExist = MainUser::where(function ($query) use ($email, $phone) {
-                    if ($email) {
-                        $query->where('email', $email);
+                // Check if account already exists for registered customer
+                $registeredUser = MainUser::where(function ($query) use ($emailVal, $phoneVal) {
+                    if ($emailVal) {
+                        $query->whereRaw('LOWER(email) = ?', [$emailVal]);
                     }
-
-                    if ($phone) {
-                        $query->orWhere('phone', $phone);
+                    if ($phoneVal) {
+                        $query->orWhere('phone', $phoneVal);
                     }
-                })->first();
-            }else{
-                $userExist = MainUser::where(function ($query) use ($request) {
-                    if ($request->email) {
-                        $query->where('email', $request->email);
-                    }
+                })->where('is_guest_user', 0)->first();
 
-                    if ($request->phone) {
-                        $query->orWhere('phone', $request->phone);
-                    }
-                })->first();
-            }
-            if ($userExist) {
-                if ($userExist->is_guest_user == 1) {
-
-                    // ✅ Already verified → direct login
-                    $sessionCart = session()->get('cart_info', []);
-                    if ($request->has('is_guest_user') && $userExist->is_otp_verify == 1) {
-                        $value = request('email');
-
-                        if (!filter_var($value, FILTER_VALIDATE_EMAIL) && !preg_match('/^[0-9]{8,15}$/', $value)) {
-                            return back()->withErrors([
-                                'email' => 'Enter valid email or phone number'
-                            ]);
-                        }
-                        Auth::guard('user')->login($userExist);
-                        Helper::afterLoginAddUserCartItemData();
-
-                        if (!empty($sessionCart) || !empty($checkout_value)) {
-                            return response()->json([
-                                'success' => 'true',
-                                'guest_otp' => true,
-                                'redirect' => route('checkout')
-                            ]);
-                        } else {
-                            return response()->json(['success' => 'true', 'redirect' => route('frontend.home')]);
-                        }
-                    }
-
-                    // ✅ NOT verified → depends on action
-
-                    // 👉 If coming from LOGIN → send OTP
-                    if ($request->has('is_guest_user')) {
-                        $value = request('email');
-
-                        if (!filter_var($value, FILTER_VALIDATE_EMAIL) && !preg_match('/^[0-9]{8,15}$/', $value)) {
-                            return back()->withErrors([
-                                'email' => 'Enter valid email or phone number'
-                            ]);
-                        }
-
-                        if (!empty($sessionCart) || !empty($checkout_value)) {
-                            return response()->json([
-                                'success' => 'true',
-                                'guest_otp' => true,
-                                'redirect' => route('checkout')
-                            ]);
-                        } else {
-                            return response()->json(['success' => 'true', 'redirect' => route('frontend.home')]);
-                        }
-                    }
-                    // 👉 If coming from REGISTER → convert to normal user (NO OTP)
-                    else {
-                        $userExist->first_name = $request->first_name;
-                        $userExist->last_name = $request->last_name;
-                        $userExist->age = $request->age;
-                        $userExist->email = $request->email;
-                        $userExist->phone = $request->phone;
-                        $userExist->phone_code = $request->phone_code ?? $userExist->phone_code;
-
-                        $userExist->is_guest_user = 0;
-                        $userExist->is_otp_verify = 1; // ✅ IMPORTANT (skip OTP)
-                        $userExist->status = 1;
-
-                        if ($request->password) {
-                            $userExist->password = Hash::make($request->password);
-                        }
-
-                        $userExist->save();
-                        Auth::guard('user')->login($userExist);
-                        Helper::afterLoginAddUserCartItemData();
-
-                        return response()->json([
-                            'success' => 'true',
-                            'redirect' => route('frontend.home')
-                        ]);
-                    }
-                } else {
-                    // For non-guest or non-guest-user, show already exists error as before
+                if ($registeredUser) {
                     $errors = [];
-                    if($request->has('is_guest_user')){
-                        if ($userExist->email === $request->email) {
+                    if (strtolower($registeredUser->email) === $emailVal) {
                         $errors['email'] = ['The email address is already registered.'];
-                        }
-                        if ($userExist->phone === $request->email) {
-                            $errors['email'] = ['The phone number is already registered.'];
-                        }
-                    }else{
-                        if ($userExist->email === $request->email) {
-                        $errors['email'] = ['The email address is already registered.'];
-                        }
-                        if ($userExist->phone === $request->phone) {
-                            $errors['phone'] = ['The phone number is already registered.'];
-                        }
+                    }
+                    if ($registeredUser->phone === $phoneVal) {
+                        $errors['phone'] = ['The phone number is already registered.'];
                     }
                     Alert::warning('Warning', $errors);
                     return response()->json($errors, 422);
                 }
-            }else if($request->has('is_guest_user')){
-                    $sessionCart = session()->get('cart_info', []);
 
-                    $user = new MainUser;
-                    $uniqid = uniqid();
-                    $user->uniqid = $uniqid;
-                    $user->label_type = 1;
+                // Pure guest user - ZERO entries in main_users!
+                $guestUserService = app(\App\Services\GuestUserService::class);
+                $guest = $guestUserService->createOrUpdateGuest([
+                    'email' => $emailVal,
+                    'name'  => 'Guest User',
+                    'phone' => $phoneVal,
+                ]);
 
-                    $user->first_name = $request->name ?? '';
-                    $user->last_name  = $request->last_name ?? '';
+                Session::put('is_guest_checkout', true);
+                Session::put('guest_id', $guest->id);
+                Session::put('guest_email', $emailVal);
+                Session::put('guest_phone', $phoneVal);
+                Session::put('guest_phone_code', $phoneCode);
+                Session::put('guest_name', 'Guest User');
+                Session::put('guest_token', $guest->token);
 
-                    $value = $request->email;
+                return response()->json([
+                    'success'   => 'true',
+                    'guest_otp' => true,
+                    'redirect'  => route('checkout')
+                ]);
+            }
 
-                    $email = null;
-                    $phone = null;
+            // Normal Registration Flow
+            $userExist = MainUser::where(function ($query) use ($request) {
+                if ($request->email) {
+                    $query->where('email', $request->email);
+                }
+                if ($request->phone) {
+                    $query->orWhere('phone', $request->phone);
+                }
+            })->first();
 
-                    if (!empty($value)) {
-                        if (filter_var($value, FILTER_VALIDATE_EMAIL)) {
-                            $email = $value;
-                        } elseif (preg_match('/^[0-9]{8,15}$/', $value)) {
-                            $phone = $value;
-                        }
-                    }
-
-                    $user->email = $email;
-                    $user->phone = $phone;
-
-                    $user->age = $request->age ?? '';
-                    $user->phone_code = $request->phone_code ?? '';
-
-                    $user->otp = 1010;
-                    $user->is_otp_verify = 1;
-
-                    $user->user_type = 1;
-
-                    $user->status = $isGuest ? 1 : 1;
-
-                    $user->is_guest_user = $isGuest ? 1 : 0;
-
-                    if (!$isGuest && !empty($request->password)) {
-                        $user->password = Hash::make($request->password);
-                    }
-
-                    $user->save();
-                    Auth::guard('user')->login($user);
-                    Helper::afterLoginAddUserCartItemData();
-
-                    if (!empty($sessionCart) || !empty($checkout_value)) {
-                            return response()->json([
-                                'success' => 'true',
-                                'guest_otp' => true,
-                                'redirect' => route('checkout')
-                            ]);
-                        } else {
-                            return response()->json(['success' => 'true', 'redirect' => route('frontend.home')]);
-                        }
+            if ($userExist) {
+                $errors = [];
+                if ($userExist->email === $request->email) {
+                    $errors['email'] = ['The email address is already registered.'];
+                }
+                if ($userExist->phone === $request->phone) {
+                    $errors['phone'] = ['The phone number is already registered.'];
+                }
+                Alert::warning('Warning', $errors);
+                return response()->json($errors, 422);
             }
             \Session::put('otp_phone', $request->phone);
             \Session::put('email', $request->email);
@@ -704,6 +579,9 @@ class WebsiteLoginController extends Controller
     {
 
         $checkout_value = Session::get('checkout_value') ? Session::get('checkout_value') : 0;
+        if (Session::has('buy_now_info') || str_contains((string)Session::get('url.intended'), '/checkout')) {
+            $checkout_value = 1;
+        }
         $counter = Session::get('counter');
         $pack_size = Session::get('pack_size');
 
@@ -711,8 +589,7 @@ class WebsiteLoginController extends Controller
         $validator = \Validator::make(
             $request->all(),
             [
-                // 'email' => 'email',
-                // 'phone' =>['phone:main_users','phone'],
+                'g-recaptcha-response' => [new \App\Rules\ReCaptchaRule('login')],
             ],
             [
                 // 'email.exists' =>  \Helper::language('these_credentials_do_not_match_our_records'),
@@ -760,6 +637,11 @@ class WebsiteLoginController extends Controller
                         $token = $this->generateToken();
                         MainUser::where('id', $id)->update(['web_token' => $token]);
                         Helper::afterLoginAddUserCartItemData();
+                        try {
+                            app(\App\Services\GuestUserService::class)->linkGuestOrdersToUser($data);
+                        } catch (\Throwable $e) {
+                            \Log::error('Error linking guest orders on login: ' . $e->getMessage());
+                        }
                         // echo "string";exit();
                         Alert::success(\Helper::language('success'), __('backend.login_successfully'));
                         // return redirect()->route('frontend.home');
@@ -773,11 +655,17 @@ class WebsiteLoginController extends Controller
                         //     return redirect()::to($checkoutUrl);
                         // }
                         // return response()->json(['success' => 'true']);
+                        $redirect_url = $this->getLoginRedirectUrl();
+                        if ($redirect_url == route('checkout')) {
+                            $checkout_value = 1;
+                        }
+
                         return response()->json([
                             'success' => true,
                             'checkout_value' => $checkout_value,
                             'counter' => $counter,
                             'pack_size' => $pack_size,
+                            'redirect_url' => $redirect_url,
                         ]);
                     } else {
                         return response()->json(array('status' => 'error_password', 'errors' => \Helper::language('email_or_password_is_invalid')), 500);
@@ -928,6 +816,11 @@ class WebsiteLoginController extends Controller
                 \DB::getQueryLog();
                 $ismail = $this->attachment_register_email($user);
                 Alert::success(\Helper::language('success'), __('backend.user_register_successfully'));
+                try {
+                    app(\App\Services\GuestUserService::class)->linkGuestOrdersToUser($user);
+                } catch (\Throwable $e) {
+                    \Log::error('Error linking guest orders on OTP verification: ' . $e->getMessage());
+                }
                 if ($user->is_guest_user == 1) {
 
                     Auth::guard('user')->login($user);
@@ -938,10 +831,16 @@ class WebsiteLoginController extends Controller
                     // Get updated cart
                     $cartItems = \Helper::getUserCartItems();
 
-                    if (count($cartItems) > 0) {
+                    if (count($cartItems) > 0 || Session::has('buy_now_info') || Session::get('checkout_value') == 1 || str_contains((string)Session::get('url.intended'), '/checkout')) {
+                        Session::forget('url.intended');
                         return response()->json([
                             'success' => 'true',
                             'redirect' => route('checkout') // 👈 your checkout route
+                        ]);
+                    } elseif (session()->has('url.intended')) {
+                        return response()->json([
+                            'success' => 'true',
+                            'redirect' => session()->pull('url.intended')
                         ]);
                     }
 
@@ -1011,6 +910,9 @@ class WebsiteLoginController extends Controller
 
     public function websiteResendOtpForm(Request $request)
     {
+        $request->validate([
+            'g-recaptcha-response' => [new \App\Rules\ReCaptchaRule('resend_otp')]
+        ]);
         // dd($request->all());
         // echo "<pre>";print_r($request->toArray());exit();
         $id = Session::get('id');
@@ -1151,6 +1053,17 @@ class WebsiteLoginController extends Controller
 
     public function forgotPasswordForm(Request $request)
     {
+        $validator = \Validator::make($request->all(), [
+            'email' => 'required|email',
+            'g-recaptcha-response' => [new \App\Rules\ReCaptchaRule('forgot_password')],
+        ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error_forgot_password',
+                'errors' => $validator->errors()->first('g-recaptcha-response') ?: $validator->errors()->first()
+            ], 422);
+        }
+
         Session::forget('otp_phone');
         $userDataCount = MainUser::where('email', '=', $request->email)->latest()->first();
         // echo "<pre>";print_r($exists);exit();
@@ -1191,6 +1104,9 @@ class WebsiteLoginController extends Controller
 
     public function websiteForgotResendOtpForm(Request $request)
     {
+        $request->validate([
+            'g-recaptcha-response' => [new \App\Rules\ReCaptchaRule('forgot_resend_otp')]
+        ]);
         //  dd($request->all());
         // echo "<pre>";print_r($request->toArray());exit();
         $id = Session::get('id');
@@ -1475,6 +1391,11 @@ class WebsiteLoginController extends Controller
 
     public function changePasswordForm(Request $request)
     {
+        $request->validate([
+            'new_password' => 'required|min:6',
+            'confirm_password' => 'required',
+            'g-recaptcha-response' => [new \App\Rules\ReCaptchaRule('change_password')]
+        ]);
         // echo "<pre>";print_r($request->toArray());exit();
         $new_password = $request->input('new_password');
         $confirm_password = $request->input('confirm_password');

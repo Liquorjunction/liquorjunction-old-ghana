@@ -17,7 +17,7 @@
         </div>
         <div class="modal-footer">
             <input type="hidden" name="material_category_id" id="material_category_id" value="{{@$materialData->id}}">
-          <button type="submit" class="btn btn-default btn btn-primary">Submit</button>
+          <button type="submit" class="btn btn-primary m-t">Submit</button>
           <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
         </div>
         {{Form::close()}}

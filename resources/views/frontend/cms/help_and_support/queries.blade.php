@@ -1,13 +1,5 @@
 @php
-if(\Session::get('language')==1){
-    $page_title = $pageInfo->page_name;
-    $page_content = $pageInfo->page_content;
-    $photo = $pageInfo->photo;
-}else{
-    $page_title = ($pageInfo->page_name_fr)?$pageInfo->page_name_fr:$pageInfo->page_name;
-    $page_content = ($pageInfo->page_content_fr)?$pageInfo->page_content_fr:$pageInfo->page_content;
-    $photo = $pageInfo->photo;
-}
+$page_title = $pageInfo->page_name; $page_content = $pageInfo->page_content; $photo = $pageInfo->photo;
 @endphp
 @extends('frontend.layouts.app')
 @section('title',$page_title  )
@@ -48,7 +40,14 @@ if(\Session::get('language')==1){
                         </div>
                         <div class="col-lg-6">
                             <div class="common-card queries-from">
-                                <form action="{{route('queriesStore')}}" method="POST" class="row">
+                                <form action="{{route('queriesStore')}}" method="POST" class="row" data-recaptcha-action="contact_us">
+                                    @if ($errors->has('g-recaptcha-response'))
+                                    <div class="col-12 mb-2">
+                                        <span class="help-block">
+                                            <span style="color: red;" class='validate'>{{ $errors->first('g-recaptcha-response') }}</span>
+                                        </span>
+                                    </div>
+                                    @endif
                                     <div class="form-group col-12">
                                         <label for="">{{@Helper::language('name_label_web')}} <span class="error">*</span></label>
                                         <input type="text" name="name" id="name" value="{{old('name')}}" placeholder="{{@Helper::language('enter_name_web')}}"  onkeypress="return onlyString(event)" >
@@ -63,7 +62,7 @@ if(\Session::get('language')==1){
                                         <div class="input-group phone-number">
                                             <select class="numbers" name="phone_code">
                                                 @foreach ($countryInfo as $value)
-                                                <option @if(old('phone_code')==$value->id)? {{'selected'}}@endif  value="{{$value->id}}" >{{$value->phonecode.' ('.$value->shortname.')' }}</option>
+                                                <option @if(old('phone_code')==$value->id)? {{'selected'}}@endif  value="{{$value->id}}" >+{{$value->phonecode}}</option>
                                                 @endforeach
                                             </select>
                                             <input type="tel" onkeypress="return restrictInput(this,event, 'digits')" name="phone_number" placeholder="{{@Helper::language('enter_phone_number_place')}}" value="{{old('phone_number')}}">
@@ -108,11 +107,7 @@ if(\Session::get('language')==1){
                                             @if($inquiryReason && count($inquiryReason) > 0)
                                             @foreach ($inquiryReason as $result)
                                             @php
-                                                if(\Session::get('language')==1){
-                                                    $title = $result->title;
-                                                }else{
-                                                    $title = ($result->title_fr)?$result->title_fr:$result->title;
-                                                }
+                                                $title = $result->title;
                                             @endphp
                                                 <option @if(old('reason')==$result->id)? {{'selected'}}@endif value="{{$result->id}}">{{$title}}</option>                                            
                                             @endforeach

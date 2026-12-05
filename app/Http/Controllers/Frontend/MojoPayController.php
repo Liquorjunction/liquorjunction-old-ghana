@@ -185,9 +185,24 @@ class MojoPayController extends Controller
 
     private function clearCheckoutSession(): void
     {
-        Session::forget('buy_now_info');
-        Session::forget('checkout_in_progress');
-        Session::forget('checkout_page_load_time');
+        Session::forget([
+            'buy_now_info',
+            'checkout_in_progress',
+            'checkout_page_load_time',
+            'checkout_value',
+            'pack_size',
+            'counter',
+            'cart_info',
+            'is_guest_checkout',
+            'guest_shipping_address',
+            'guest_billing_address',
+            'guest_id',
+            'guest_email',
+            'guest_phone',
+            'guest_phone_code',
+            'guest_name',
+            'guest_token',
+        ]);
     }
 
     private function earnedPoints(int $orderId): int

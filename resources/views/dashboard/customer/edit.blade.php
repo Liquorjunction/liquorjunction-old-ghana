@@ -33,15 +33,15 @@
 
         <div class="form-group row">
             <label class="col-sm-2 form-control-label">{!! __('backend.phone') !!} <span class="valid_field">*</span></label>
-            <div class="col-sm-3">
-                <select style="font-size:15px !important;" name="phone_code" id="phone_code" class="form-control">
-                    @foreach ($phonecode as $value)
-                    <option value="{{$value->phonecode}}" {{ ($customerData->phone_code == $value->phonecode) ? 'selected' : ''}}>+{{$value->phonecode.' ('.$value->shortname.')' }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div class="col-sm-7">
-                <input type="text" name="phone" id="phone" class="form-control" placeholder="Phone Number" value="{{@$customerData->phone}}">
+            <div class="col-sm-10">
+                <div class="input-group store-phone-group" style="display: flex; align-items: center; height: 42px; border: 1px solid #e5e7eb; border-radius: 50px; background: #fff; overflow: hidden;">
+                    <select name="phone_code" id="phone_code" class="form-control" style="width: 88px; height: 100%; border: none; box-shadow: none; outline: none; background-color: #f8fafc; background-image: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23475569%22 stroke-width=%222.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22><polyline points=%226 9 12 15 18 9%22/></svg>'); background-repeat: no-repeat; background-position: right 10px center; background-size: 12px; font-size: 14px; font-weight: 500; color: #334155; padding: 0 26px 0 14px; border-right: 1px solid #e5e7eb; border-radius: 0; flex-shrink: 0; appearance: none; -webkit-appearance: none; -moz-appearance: none; cursor: pointer;">
+                        @foreach ($phonecode as $value)
+                        <option value="{{$value->phonecode}}" {{ ($customerData->phone_code == $value->phonecode) ? 'selected' : ''}}>+{{$value->phonecode}}</option>
+                        @endforeach
+                    </select>
+                    <input type="text" name="phone" id="phone" maxlength="15" inputmode="numeric" pattern="[0-9]*" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeypress="return (event.charCode >= 48 && event.charCode <= 57)" class="form-control" placeholder="Phone Number" value="{{@$customerData->phone}}" style="height: 100%; border: none; box-shadow: none; outline: none; background: transparent; flex: 1; border-radius: 0; padding: 0 16px 0 12px;">
+                </div>
                 <span class="help-block" id="errorMessagePhone" style="display:none">
                     <span style="color: red;display: none;" id="errorMsgPhone" class='validate'></span>
                 </span>
@@ -81,7 +81,7 @@
 
     <div class="modal-footer">
         <input type="hidden" name="customer_id" id="customer_id" value="{{@$customerData->id}}">
-        <button type="submit" class="btn btn-default btn btn-primary"><i class="material-icons">&#xe31b;</i> Update</button>
+        <button type="submit" class="btn btn-primary m-t"><i class="material-icons">&#xe31b;</i> Update</button>
         <button type="button" class="btn btn-default" data-dismiss="modal"><i class="material-icons">&#xe5cd;</i> Close</button>
     </div>
     
@@ -110,7 +110,7 @@
         $(document).ready(function() {
 
             $('#phone').on("input", function() {
-                this.value = this.value.replace(/[^0-9\.]/g, '');
+                this.value = this.value.replace(/[^0-9]/g, '');
                 $(this).val($(this).val().replace(/^\s+/g, ''));
             });
 

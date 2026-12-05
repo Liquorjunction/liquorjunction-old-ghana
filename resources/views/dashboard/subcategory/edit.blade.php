@@ -15,29 +15,21 @@
             </div>
         </div>
         <div class="form-group row">
-            <label class="col-sm-2 form-control-label">{!! __('backend.title') !!} [EN]<span class="valid_field">*</span></label>
+            <label class="col-sm-2 form-control-label">{!! __('backend.title') !!} <span class="valid_field">*</span></label>
             <div class="col-sm-10">
-                <input type="text" name="title" id="title" onkeypress="return isNumberKey(event)" class="form-control" placeholder="Title [EN]" value="{{@$subcategoryData->title}}">
+                <input type="text" name="title" id="title" onkeypress="return isNumberKey(event)" class="form-control" placeholder="Title" value="{{@$subcategoryData->title}}">
                 <span class="help-block" id="errorMessage" style="display:none">
                     <span style="color: red;display: none;" id="errorMsg" class='validate'></span>
                 </span>
             </div>
         </div>
-        <div class="form-group row">
-            <label class="col-sm-2 form-control-label">{!! __('backend.title') !!} [FR]<span class="valid_field">*</span></label>
-            <div class="col-sm-10">
-                <input type="text" name="title_fr" id="title_fr" onkeypress="return isNumberKey(event)" class="form-control" placeholder="Title [FR]" value="{{@$subcategoryData->title_fr}}">
-                <span class="help-block" id="errorMessage" style="display:none">
-                    <span style="color: red;display: none;" id="errorMsgTitlefr" class='validate'></span>
-                </span>
-            </div>
-        </div>
+        
 
 
     </div>
     <div class="modal-footer">
         <input type="hidden" name="subcategory_id" id="subcategory_id" value="{{@$subcategoryData->id}}">
-        <button type="submit" class="btn btn-default btn btn-primary"><i class="material-icons">&#xe31b;</i> Update</button>
+        <button type="submit" class="btn btn-primary m-t"><i class="material-icons">&#xe31b;</i> Update</button>
         <button type="button" class="btn btn-default" data-dismiss="modal"><i class="material-icons">&#xe5cd;</i> Close</button>
     </div>
     {{Form::close()}}
@@ -58,17 +50,13 @@
                 // in 'rules' user have to specify all the constraints for respective fields
                 rules: {
                     title: "required",
-                    title_fr: "required",
                     description: "required",
-                    description_fr: "required",
                     category_id: "required",
                 },
                 // in 'messages' user have to specify message as per rules
                 messages: {
                     title: "Title field is required",
-                    title_fr: "Title Fr field is required",
                     description: "Description field is required",
-                    description_fr: "Description_FR field is required",
                     category_id: "Category field is required",
                 },
                 submitHandler: function() {

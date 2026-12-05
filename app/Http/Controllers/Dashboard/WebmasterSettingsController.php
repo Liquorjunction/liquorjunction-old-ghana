@@ -43,7 +43,6 @@ class WebmasterSettingsController extends Controller
         $this->validateSettingRequest($Setting->id);
         if (!empty($Setting)) {
             //isset($data->page_name) ? $data->page_name: '',currency_symbol
-            // $Setting->language_id = isset($request->language_id	) ? $request->language_id: '';
             $Setting->commission_in_per = isset($request->commission_in_per) ? $request->commission_in_per : '';
             $Setting->currency_symbol = isset($request->currency_symbol) ? $request->currency_symbol : '';
             $Setting->popular_dance_category = isset($request->popular_dance_category) ? $request->popular_dance_category : 0;
@@ -54,6 +53,7 @@ class WebmasterSettingsController extends Controller
             $Setting->delivery_days = isset($request->delivery_days) ? $request->delivery_days : 0;
             $Setting->delivery_amount = isset($request->delivery_amount) ? $request->delivery_amount : 0;
             $Setting->delivery_fee = isset($request->delivery_fee) ? $request->delivery_fee : 0;
+            $Setting->guest_daily_order_limit = isset($request->guest_daily_order_limit) ? max(0, (int) $request->guest_daily_order_limit) : 0;
             $Setting->tax = isset($request->tax) ? $request->tax : 0;
             $Setting->android_version_update = isset($request->android_version_update) ? $request->android_version_update : 0;
             $Setting->ios_version_update = isset($request->ios_version_update) ? $request->ios_version_update : 0;
@@ -93,6 +93,7 @@ class WebmasterSettingsController extends Controller
             $WebmasterSetting->ios_version_update = isset($request->ios_version_update) ? $request->ios_version_update : 0;
             $WebmasterSetting->tax = isset($request->tax) ? $request->tax : 0;
             $WebmasterSetting->delivery_fee = isset($request->delivery_fee) ? $request->delivery_fee : 0;
+            $WebmasterSetting->guest_daily_order_limit = isset($request->guest_daily_order_limit) ? max(0, (int) $request->guest_daily_order_limit) : 0;
             $WebmasterSetting->delivery_amount = isset($request->delivery_amount) ? $request->delivery_amount : 0;
            // $this->storeVideo($WebmasterSetting);
             $WebmasterSetting->save();
@@ -120,6 +121,9 @@ class WebmasterSettingsController extends Controller
                 'POPULAR_DANCE_CATEGORY' => isset($request->popular_dance_category) ? $request->popular_dance_category : 0,
                 'POPULAR_DANCE_CLASS' => isset($request->popular_dance_class) ? $request->popular_dance_class : 0,
                 'POPULAR_INSTRUCTOR' => isset($request->popular_instructor) ? $request->popular_instructor : 0,
+                'RECAPTCHA_STATUS' => isset($request->nocaptcha_status) ? ($request->nocaptcha_status ? 1 : 0) : env('RECAPTCHA_STATUS', 1),
+                'RECAPTCHA_SITE_KEY' => isset($request->nocaptcha_sitekey) ? trim($request->nocaptcha_sitekey) : env('RECAPTCHA_SITE_KEY', ''),
+                'RECAPTCHA_SECRET_KEY' => isset($request->nocaptcha_secret) ? trim($request->nocaptcha_secret) : env('RECAPTCHA_SECRET_KEY', ''),
                 'PAGINATION_LIMIT' => isset($request->pagination_limit) ? $request->pagination_limit : 4,
                                
             ]);
@@ -127,10 +131,8 @@ class WebmasterSettingsController extends Controller
             // dd($WebinfoSetting);    
             if (!empty($WebinfoSetting)) {
                 //isset($data->page_name) ? $data->page_name: '',currency_symbol
-                $WebinfoSetting->language_id = isset($request->language_id	) ? $request->language_id: '';
                 $WebinfoSetting->phone = isset($request->phone) ? $request->phone : '';
                 $WebinfoSetting->address = isset($request->address) ? $request->address : '';
-                $WebinfoSetting->address_fr = isset($request->address_fr) ? $request->address_fr : '';
                 $WebinfoSetting->map_url = isset($request->map_url) ? $request->map_url : '';
                 $WebinfoSetting->email = isset($request->email) ? $request->email : '';
                 $WebinfoSetting->fax = isset($request->address) ? $request->fax : '';
@@ -308,6 +310,10 @@ class WebmasterSettingsController extends Controller
         request()->validate([
             'support_email' => 'nullable|regex:/(.+)@(.+)\.(.+)/i',
             'mail_no_replay' => 'nullable|regex:/(.+)@(.+)\.(.+)/i',
+            'guest_daily_order_limit' => 'nullable|integer|min:0',
+        ], [
+            'guest_daily_order_limit.min' => 'Guest Daily Order Limit must be 0 or greater.',
+            'guest_daily_order_limit.integer' => 'Guest Daily Order Limit must be a valid number.',
         ]);
     }
 

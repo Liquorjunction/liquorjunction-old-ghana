@@ -4,6 +4,13 @@
 @include('sweetalert::alert')
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
 
+@php
+    $allowedLocationsTree = \App\Services\AddressValidationService::getAllowedLocationsTree();
+@endphp
+<script>
+    window.allowedServiceLocations = window.allowedServiceLocations || {!! json_encode($allowedLocationsTree) !!};
+</script>
+
 <style>
     .star {
         color: red;
@@ -536,6 +543,185 @@
         align-items: center;
     }
 
+    /* Scrollable container for shipping addresses */
+    .shipping-address-scroll-container {
+        transition: max-height 0.4s ease;
+    }
+
+    .shipping-address-scroll-container.shipping-address-scrollable {
+        max-height: 360px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding-right: 6px;
+        padding-left: 2px;
+        padding-top: 2px;
+        padding-bottom: 14px;
+        margin-bottom: 20px;
+        border-bottom: 1px solid #dddddd;
+        scroll-behavior: smooth;
+        scrollbar-width: thin;
+        scrollbar-color: #d4d4d8 #f5f5f5;
+    }
+
+    .shipping-address-scroll-container.shipping-address-scrollable::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .shipping-address-scroll-container.shipping-address-scrollable::-webkit-scrollbar-track {
+        background: #f5f5f5;
+        border-radius: 6px;
+    }
+
+    .shipping-address-scroll-container.shipping-address-scrollable::-webkit-scrollbar-thumb {
+        background: #d4d4d8;
+        border-radius: 6px;
+    }
+
+    .shipping-address-scroll-container.shipping-address-scrollable::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+    }
+
+    /* Smooth animated entrance for extra addresses */
+    .extra-shipping-address.address-animated {
+        animation: addressFadeSlideDown 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes addressFadeSlideDown {
+        0% {
+            opacity: 0;
+            transform: translateY(-12px);
+        }
+        100% {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    /* Subtle highlight pulse when focusing an invalid address */
+    .address-group.address-highlight-pulse {
+        animation: addressPulseGlow 1.2s ease-in-out;
+        border-color: #fbb516 !important;
+    }
+
+    @keyframes addressPulseGlow {
+        0% {
+            box-shadow: 0 0 0 0 rgba(251, 181, 22, 0.7);
+            border-color: #fbb516;
+        }
+        50% {
+            box-shadow: 0 0 0 6px rgba(251, 181, 22, 0.25);
+            border-color: #fbb516;
+        }
+        100% {
+            box-shadow: 0 0 0 0 rgba(251, 181, 22, 0);
+        }
+    }
+
+    .btn-card-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        transition: all 0.2s ease;
+        text-decoration: none;
+        cursor: pointer;
+        flex-shrink: 0;
+    }
+    .btn-card-edit {
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        color: #495057;
+    }
+    .btn-card-edit:hover {
+        background: #fbb516;
+        border-color: #fbb516;
+        color: #ffffff;
+    }
+
+    /* Unified Phone Input Group (Matches other clean phone fields) */
+    .checkout-form .phone-number,
+    #guestContactForm .phone-number {
+        display: flex !important;
+        align-items: stretch !important;
+        width: 100% !important;
+        position: relative !important;
+        border: 1px solid rgba(180, 182, 184, 0.4) !important;
+        border-radius: 11px !important;
+        background: #ffffff !important;
+        overflow: hidden !important;
+        height: 50px !important;
+        box-sizing: border-box !important;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+    }
+
+    .checkout-form .phone-number:focus-within,
+    #guestContactForm .phone-number:focus-within {
+        border-color: #fbb516 !important;
+        box-shadow: 0 0 0 0.15rem rgba(251, 181, 22, 0.25) !important;
+    }
+
+    .checkout-form .phone-number select.numbers,
+    #guestContactForm .phone-number select.numbers,
+    #guestContactForm #guest_phone_code {
+        position: static !important;
+        top: auto !important;
+        left: auto !important;
+        flex: 0 0 80px !important;
+        width: 80px !important;
+        max-width: 80px !important;
+        min-width: 80px !important;
+        height: 100% !important;
+        line-height: 48px !important;
+        border: none !important;
+        border-right: 1px solid rgba(180, 182, 184, 0.4) !important;
+        border-radius: 0 !important;
+        background-color: #f8fafc !important;
+        background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23475569' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e") !important;
+        background-repeat: no-repeat !important;
+        background-position: right 8px center !important;
+        background-size: 10px 8px !important;
+        padding: 0 20px 0 14px !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        color: #1e293b !important;
+        cursor: pointer !important;
+        appearance: none !important;
+        -webkit-appearance: none !important;
+        box-shadow: none !important;
+        outline: none !important;
+    }
+
+    .checkout-form .phone-number input,
+    #guestContactForm .phone-number input#guest_phone {
+        flex: 1 1 auto !important;
+        width: auto !important;
+        height: 100% !important;
+        line-height: 48px !important;
+        border: none !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        padding: 0 18px !important;
+        font-size: 14px !important;
+        color: #302929 !important;
+        box-shadow: none !important;
+        outline: none !important;
+    }
+
+    .checkout-form .phone-number input:focus,
+    #guestContactForm .phone-number input#guest_phone:focus {
+        outline: none !important;
+        box-shadow: none !important;
+        border: none !important;
+    }
+
+    #guest_email_error, #guest_phone_error {
+        display: block !important;
+        margin-top: 5px !important;
+        font-size: 13.5px !important;
+    }
+
 </style>
 <div class="loader" id="loader"></div>
 <div class="bread-crumb-block">
@@ -576,81 +762,342 @@
             <div class="row">
                 <div class="col-xl-4 col-md-6 checkout-col contact-information">
                     <h5 class="checkout-head">1. Shipping Address / Billing Address</h5>
-                    <!-- Before Login Form -->
-                    <div class="checkout-heading-flex-group">
-                        <h5 class="mb-0">{{@Helper::language('contact_details_web')}}</h5>
-                        <?php
-                        // dd();
-                        ?>
-                        <p class="after-login">{{($userData->first_name).' '.($userData->last_name)}} | <a href="mailto:{{@$userData->email}}" class="border-button">{{@$userData->email}}</a></p>
+                    @php
+                        $isGuestUser = !empty($isGuest);
+                    @endphp
 
-
-                        <input type="hidden" name="userName" id="userName" value="{{ $userData->first_name }}">
-                        <input type="hidden" name="userPhone" id="userPhone" value="{{ $userData->phone }}">
-
-                    </div>
-
-                    <!-- End Before Login Form -->
-                    <!-- After Login Form -->
-                    <h5 class="mb-2">Shipping Address</h5>
-                    @foreach($UserAddressData as $key=>$data)
-                    <form class="checkout-form">
-                        <div class="address-group radio-group">
-                            <div class="radio-btn">
-                                <input id="radioAddress{{$data->id}}" {{ ($key == 0) ? 'checked' : "" }} type="radio" value="{{$data->id}}" name="address_radio" class="addressRadioCurrent" />
-                                <label onclick="checkDeliveryAddressByArea('{{$data->id}}')" for="radioAddress{{$data->id}}"></label>
-                                <div class="detail">
-                                    <h5>{{@Helper::language('default_billing_address')}}</h5>
-                                    <p class="black-text">
-                                        @php
-                                        ($data->name)? $address = $data->name : '';
-                                        ($data->address)? $address .= ', <br>'.$data->address: '';
-                                        ($data->area->title)? $address .= ', <br>'.$data->area->title : '';
-                                        ($data->region->title)? $address .= ', <br>'.$data->region->title : '';
-                                        ($data->country->name)? $address .= ',<br> '.$data->country->name : '';
-
-                                        $phone_number = '(+'.$data->phonecode.') '.$data->phone;
-                                        ($phone_number)?$address .= ',<br> '.$phone_number : '';
-                                        echo $address ;
-                                        @endphp
-                                    </p>
-                                    <div class="mt-2">
-                                        <input type="hidden" name="checkout_page" id="checkout_page" value="1">
-                                        <input type="hidden" name="checkout_address" id="checkout_address" value="1">
-                                        <input type="hidden" name="address_id" id="address_id" value="{{@$data->id}}">
-                                        <input type="hidden" class="user_address_id" name="user_address_id" value="{{@$data->id}}"> <input type="hidden" name="checkout_page" id="checkout_page" value="1">
-                                        <input type="hidden" name="checkout_address" id="checkout_address" value="1">
-                                        <input type="hidden" name="address_id" id="address_id" value="{{@$data->id}}">
-                                        <input type="hidden" class="user_address_id" name="user_address_id" value="{{@$data->id}}">
-                                        <a href="javascript:void(0)" class="EditAddress"><u>Add Delivery Instructions.</u></a>
+                    @if($isGuestUser)
+                        <!-- Guest Checkout Banner (Liquor Junction Theme) -->
+                        <div class="guest-checkout-banner mb-4 p-3 d-flex align-items-center justify-content-between flex-wrap gap-2" 
+                             style="background: #f8f8f8; border: 1px solid #e9ecef; border-left: 4px solid #fbb516; border-radius: 4px;">
+                            <div class="d-flex align-items-center gap-3">
+                                <div style="width: 36px; height: 36px; border-radius: 50%; background: #fbb516; color: #242424; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
+                                    <i class="fa fa-user"></i>
+                                </div>
+                                <div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span style="font-weight: 600; font-size: 14px; color: #242424;">Guest Checkout</span>
+                                        <span class="text-muted" style="font-size: 12px;">• No password required</span>
                                     </div>
+                                    <p class="mb-0 text-muted" style="font-size: 12px;">Proceeding as guest without an account</p>
                                 </div>
                             </div>
-                            
-                            <input type="hidden" name="checkout_page" id="checkout_page" value="1">
-                            <input type="hidden" name="checkout_address" id="checkout_address" value="1">
-                            <input type="hidden" name="address_id" id="address_id" value="{{@$data->id}}">
-                            <input type="hidden" class="user_address_id" name="user_address_id" value="{{@$data->id}}"> <input type="hidden" name="checkout_page" id="checkout_page" value="1">
-                            <input type="hidden" name="checkout_address" id="checkout_address" value="1">
-                            <input type="hidden" name="address_id" id="address_id" value="{{@$data->id}}">
-                            <input type="hidden" class="user_address_id" name="user_address_id" value="{{@$data->id}}">
-                            <a href="javascript:void(0)" class="border-button EditAddress">{{@Helper::language('edit_label')}}</a>
+                            <span class="badge" style="background: #242424; color: #fbb516; font-size: 11px; font-weight: 500; border-radius: 4px; padding: 5px 10px;">Guest Mode</span>
                         </div>
-                        @endforeach
+                    @endif
+
+                    <!-- Contact Information Group -->
+                    <div class="checkout-heading-flex-group mb-3">
+                        <h5 class="mb-0">{{@Helper::language('contact_details_web')}}</h5>
+                    </div>
+
+                    @if($isGuestUser)
+                        <!-- Inline Account Found Notification -->
+                        <div id="email-exists-alert" class="alert d-none mb-3 p-2 px-3 rounded" style="background: #fff8e6; border: 1px solid #fde08b; color: #78350f;">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i class="fa fa-info-circle text-warning" style="font-size: 15px;"></i>
+                                    <span style="font-size: 12.5px; font-weight: 600;">Account found! Log in for faster checkout.</span>
+                                </div>
+                                <button type="button" class="btn btn-sm" id="inline-login-btn" style="background: #242424; color: #fbb516; font-weight: 600; font-size: 11px; padding: 4px 12px; border-radius: 4px; border: none;">Log In</button>
+                            </div>
+                        </div>
+
+                        <!-- Guest Contact Fields (Native Theme Form Controls) -->
+                        <form class="checkout-form mb-4" id="guestContactForm">
+                            <div class="form-group mb-3">
+                                <label for="guest_email">{{ @Helper::language('email_label') }} <span class="text-red star">*</span></label>
+                                <input type="email" name="guest_email" id="guest_email" placeholder="{{ @Helper::language('enter_email_place') }}" value="{{ session('guest_email', '') }}" required>
+                                <span class="error red-text" id="guest_email_error"></span>
+                            </div>
+
+                            <div class="form-group has-validation mb-0">
+                                <label for="guest_phone">{{ @Helper::language('phone_number') }} <span class="text-red star">*</span></label>
+                                <div class="input-group phone-number">
+                                    <select class="numbers" name="guest_phone_code" id="guest_phone_code">
+                                        @if(isset($countryData) && count($countryData) > 0)
+                                            @foreach($countryData as $c)
+                                                <option value="{{ $c->phonecode }}" {{ $c->phonecode == (session('guest_phone_code') ?: '233') ? 'selected' : '' }}>+{{ $c->phonecode }}</option>
+                                            @endforeach
+                                        @else
+                                            <option value="233" selected>+233</option>
+                                        @endif
+                                    </select>
+                                    <input type="tel" name="guest_phone" id="guest_phone" placeholder="{{ @Helper::language('enter_phone_number_place') }}" value="{{ session('guest_phone', '') }}" maxlength="15" oninput="this.value = this.value.replace(/\D+/g, '')" required>
+                                </div>
+                                <span class="error red-text" id="guest_phone_error"></span>
+                            </div>
+                        </form>
+                        <input type="hidden" name="userName" id="userName" value="{{ session('guest_name', 'Guest User') }}">
+                        <input type="hidden" name="userPhone" id="userPhone" value="{{ session('guest_phone', '') }}">
+                    @else
+                        <p class="after-login">{{($userData->first_name).' '.($userData->last_name)}} | <a href="mailto:{{@$userData->email}}" class="border-button">{{@$userData->email}}</a></p>
+                        <input type="hidden" name="userName" id="userName" value="{{ $userData->first_name }}">
+                        <input type="hidden" name="userPhone" id="userPhone" value="{{ $userData->phone }}">
+                    @endif
+
+                    <!-- After Login Form -->
+                    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+                        <h5 class="mb-0">Shipping Address</h5>
+                        <div class="d-flex align-items-center gap-2">
+                            @if(!$isGuestUser)
+                            <a href="{{ route('my-address') }}" class="border-button me-2" style="font-size: 13px; text-transform: none; font-weight: 600;">Manage</a>
+                            @endif
+                            <a href="javascript:void(0)" class="add_new_address_div open-address-modal btn btn-sm btn-outline-dark d-inline-flex align-items-center gap-2 py-1 px-3 {{ ($isGuestUser && $UserAddressData->isNotEmpty()) ? 'd-none' : '' }}" data-type="shipping" data-action="add" data-is-checkout="1" style="font-size: 12.5px; font-weight: 600; border-radius: 20px;">
+                                <i class="fa fa-plus-circle text-warning" style="font-size: 14px;"></i>
+                                <span>Add New</span>
+                            </a>
+                        </div>
+                    </div>
+                    
+                    <form class="checkout-form">
+                        <div id="shippingAddressScrollContainer" class="shipping-address-scroll-container">
+                            @include('frontend.checkout.partials.shipping-address-list', ['UserAddressData' => $UserAddressData, 'selectedId' => null])
+                        </div>
                     </form>
 
-                    <form class="checkout-form" id="addressNewForm">
-                        <div class="address-group radio-group">
-                            <div class="radio-btn">
-                                <label class="custom-checkbox-label">
-                                  <input id="radioAddressSix" type="checkbox" name="address_radio" class="addressRadioCurrent" data-class="add-new-address" />
-                                  <span class="checkmark"></span>
-                                  <span class="detail">
-                                    <p class="black-text add_new_address_div">{{@Helper::language('add_new_address_label')}}</p>
-                                  </span>
-                                </label>
-                              </div>                              
+                    @if($UserAddressData->count() > 3)
+                        <div class="text-center my-3" id="shippingMoreAddressesWrapper">
+                            <button type="button" 
+                                    id="toggleMoreAddressesBtn" 
+                                    onclick="showMoreShippingAddresses()" 
+                                    class="btn btn-sm btn-outline-dark px-3 py-1 d-inline-flex align-items-center gap-2" 
+                                    style="font-size: 12.5px; font-weight: 600; border-radius: 20px; transition: all 0.2s ease;">
+                                <span id="toggleMoreAddressesText"><i class="fa fa-chevron-down me-1"></i> Show More</span>
+                            </button>
                         </div>
+                    @endif
+
+                    <script>
+                        window.isGuestClient = {{ $isGuestUser ? 'true' : 'false' }};
+                        function showMoreShippingAddresses(animate = true) {
+                            var wrapperEl = document.getElementById('shippingMoreAddressesWrapper');
+                            if (wrapperEl) {
+                                if (animate && window.jQuery) {
+                                    $(wrapperEl).fadeOut(250);
+                                } else {
+                                    wrapperEl.style.display = 'none';
+                                }
+                            }
+
+                            var scrollContainer = document.getElementById('shippingAddressScrollContainer');
+                            if (scrollContainer) {
+                                scrollContainer.classList.add('shipping-address-scrollable');
+                            }
+
+                            var extraItems = document.querySelectorAll('.extra-shipping-address');
+                            extraItems.forEach(function(item, index) {
+                                item.classList.remove('d-none');
+                                if (animate) {
+                                    item.style.animationDelay = (index * 60) + 'ms';
+                                    item.classList.add('address-animated');
+                                }
+                            });
+                        }
+
+                        function scrollAddressIntoView(targetElement, scrollWindow = false) {
+                            var targetEl = null;
+                            if (targetElement) {
+                                if (window.jQuery && targetElement instanceof window.jQuery) {
+                                    targetEl = targetElement[0];
+                                } else if (targetElement instanceof HTMLElement) {
+                                    targetEl = targetElement;
+                                } else if (typeof targetElement === 'string') {
+                                    targetEl = document.querySelector(targetElement);
+                                }
+                            }
+                            if (!targetEl) {
+                                var checkedRadio = document.querySelector('input[name="address_radio"]:checked');
+                                if (checkedRadio) {
+                                    targetEl = checkedRadio.closest('.address-group');
+                                }
+                            }
+                            if (!targetEl) return;
+
+                            var container = document.getElementById('shippingAddressScrollContainer');
+                            if (!container) return;
+
+                            var wasHidden = false;
+                            if (targetEl.classList.contains('extra-shipping-address') && targetEl.classList.contains('d-none')) {
+                                wasHidden = true;
+                                showMoreShippingAddresses(false);
+                            } else if (!container.classList.contains('shipping-address-scrollable') && document.querySelectorAll('.extra-shipping-address').length > 0) {
+                                container.classList.add('shipping-address-scrollable');
+                            }
+
+                            var doScroll = function() {
+                                var containerRect = container.getBoundingClientRect();
+                                var targetRect = targetEl.getBoundingClientRect();
+
+                                var relativeTop = targetRect.top - containerRect.top;
+                                var targetScrollTop = container.scrollTop + relativeTop - (container.clientHeight / 2) + (targetRect.height / 2);
+                                var maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+                                targetScrollTop = Math.max(0, Math.min(targetScrollTop, maxScroll));
+
+                                if (typeof container.scrollTo === 'function') {
+                                    container.scrollTo({
+                                        top: targetScrollTop,
+                                        behavior: 'smooth'
+                                    });
+                                } else {
+                                    container.scrollTop = targetScrollTop;
+                                }
+
+                                if (scrollWindow) {
+                                    var containerTopDoc = 0;
+                                    if (window.jQuery) {
+                                        containerTopDoc = $(container).offset().top - 120;
+                                        $('html, body').stop().animate({
+                                            scrollTop: Math.max(0, containerTopDoc)
+                                        }, 450);
+                                    } else {
+                                        containerTopDoc = container.getBoundingClientRect().top + window.pageYOffset - 120;
+                                        window.scrollTo({
+                                            top: Math.max(0, containerTopDoc),
+                                            behavior: 'smooth'
+                                        });
+                                    }
+                                }
+
+                                targetEl.classList.add('address-highlight-pulse');
+                                setTimeout(function() {
+                                    targetEl.classList.remove('address-highlight-pulse');
+                                }, 1400);
+                            };
+
+                            if (wasHidden) {
+                                setTimeout(doScroll, 60);
+                            } else {
+                                doScroll();
+                            }
+                        }
+
+                        document.addEventListener('DOMContentLoaded', function() {
+                            var checkedRadio = document.querySelector('.extra-shipping-address input[type="radio"]:checked');
+                            if (checkedRadio) {
+                                showMoreShippingAddresses(false);
+                                setTimeout(function() {
+                                    var targetItem = checkedRadio.closest('.address-group');
+                                    if (targetItem) {
+                                        scrollAddressIntoView(targetItem, false);
+                                    }
+                                }, 100);
+                            }
+                        });
+
+                        function refreshCheckoutAddresses(savedId, type, action) {
+                            var currentSelectedShippingId = $('input[name="address_radio"]:checked').val();
+                            var targetShippingId = (type === 'shipping' && savedId) ? savedId : currentSelectedShippingId;
+                            var isGuestMode = (typeof window.isGuestClient !== 'undefined' && window.isGuestClient) 
+                                || (window.location.search.indexOf('mode=guest') !== -1)
+                                || (savedId === 'guest')
+                                || (savedId === 'guest_bill')
+                                || (targetShippingId === 'guest');
+
+                            if (window.Swal) {
+                                var successMsg = action === 'edit' 
+                                    ? "{{ \Helper::language('user_address_update_successfully') }}" 
+                                    : "{{ \Helper::language('address_added_successfully') }}";
+                                Swal.fire({
+                                    icon: 'success',
+                                    title: "{{ \Helper::language('success') }}",
+                                    text: successMsg,
+                                    confirmButtonColor: "#fbb516",
+                                    confirmButtonText: "OK",
+                                    timer: 2500,
+                                    timerProgressBar: true,
+                                    customClass: {
+                                        confirmButton: 'swal-custom-confirm'
+                                    }
+                                });
+                            }
+
+                            $.ajax({
+                                url: "{{ route('checkout.get-addresses') }}",
+                                type: "GET",
+                                data: {
+                                    selected_shipping_id: targetShippingId,
+                                    mode: isGuestMode ? 'guest' : ''
+                                },
+                                dataType: "json",
+                                success: function(data) {
+                                    if (!data || !data.success) return;
+
+                                    if (data.shipping_html) {
+                                        $('#shippingAddressScrollContainer').html(data.shipping_html);
+                                    }
+
+                                    if (data.billing_html) {
+                                        $('#billingAddressContainer').html(data.billing_html);
+                                    }
+
+                                    // Shipping More button
+                                    var scrollContainer = document.getElementById('shippingAddressScrollContainer');
+                                    var isScrollable = scrollContainer && scrollContainer.classList.contains('shipping-address-scrollable');
+                                    if (data.shipping_count > 3) {
+                                        if (isScrollable) {
+                                            $('.extra-shipping-address').removeClass('d-none');
+                                            $('#shippingMoreAddressesWrapper').hide();
+                                        } else {
+                                            $('#shippingMoreAddressesWrapper').show();
+                                        }
+                                    } else {
+                                        $('#shippingMoreAddressesWrapper').hide();
+                                    }
+
+                                    // Billing "Add New" button visibility
+                                    if (typeof window.toggleBillingAddress === 'function') {
+                                        window.toggleBillingAddress();
+                                    } else {
+                                        if (data.has_billing) {
+                                            $('.add_new_bill_address_div').addClass('invisible');
+                                        } else {
+                                            $('.add_new_bill_address_div').removeClass('invisible').removeClass('d-none');
+                                        }
+                                    }
+
+                                    // Guest Shipping "Add New" button visibility (hide once 1 address is added)
+                                    var isGuestClientFlag = (data.is_guest !== undefined) ? data.is_guest : (typeof window.isGuestClient !== 'undefined' && window.isGuestClient);
+                                    if (isGuestClientFlag) {
+                                        if (data.shipping_count > 0) {
+                                            $('.add_new_address_div').addClass('d-none');
+                                        } else {
+                                            $('.add_new_address_div').removeClass('d-none');
+                                        }
+                                    }
+
+                                    // Select the target shipping address
+                                    var activeId = targetShippingId || data.default_shipping_id;
+                                    if (activeId) {
+                                        var $radio = $('#radioAddress' + activeId);
+                                        if ($radio.length) {
+                                            $("input[name='address_radio']").prop('checked', false);
+                                            $radio.prop('checked', true);
+                                            checkDeliveryAddressByArea(activeId);
+                                            if (typeof scrollAddressIntoView === 'function') {
+                                                scrollAddressIntoView($radio.closest('.address-group'), false);
+                                            }
+                                        }
+                                    }
+
+                                    // If billing was edited, highlight it
+                                    if (type === 'billing' && savedId) {
+                                        var $billItem = $('#billAddressGroupItem_' + savedId);
+                                        if ($billItem.length && typeof scrollAddressIntoView === 'function') {
+                                            scrollAddressIntoView($billItem, false);
+                                        }
+                                    }
+                                },
+                                error: function(xhr) {
+                                    console.warn("Failed to refresh checkout addresses asynchronously:", xhr);
+                                }
+                            });
+                        }
+                    </script>
+
+                    <p class="mt-2 mb-1"><span class="error red-text" id="user_address_error"></span></p>
+
+                    <form class="checkout-form" id="addressNewForm">
                         <div class="add-new-address addressRadioCurrentShow d-none">
                             <div class="checkout-heading-flex-group">
                                 <h5 class="mb-0">{{@Helper::language('add_address')}}</h5>
@@ -668,7 +1115,7 @@
                                             $countryData = $countryData->values();
                                         ?>
                                         @foreach($countryData as $value)
-                                        <option value="{{$value->phonecode}}">+{{$value->phonecode.' ('.$value->shortname.')' }}</option>
+                                        <option value="{{$value->phonecode}}">+{{$value->phonecode}}</option>
                                         @endforeach
                                     </select>
                                     <input type="tel" value="{{old('phone')}}" placeholder="{{@Helper::language('enter_phone_number_place')}} " maxlength="15" name="phone" id="phone">
@@ -747,7 +1194,6 @@
 
                         </div>
                     </form>
-                    <span class="error red-text" id="user_address_error"></span>
                     <!-- End After Login Form -->
 
 
@@ -762,20 +1208,25 @@
                     $user = auth()->guard('user')->user();
                     @endphp
 
-                    @if($user && !$user->is_guest_user == 1)
-                    <h5 class="mb-2 mt-5">Billing Address</h5>
+                    @if($user && $user->is_guest_user != 1)
+                    <div class="d-flex align-items-center justify-content-between mb-2 mt-5 gap-2" style="min-height: 32px; flex-wrap: nowrap;">
+                        <h5 class="mb-0 text-nowrap">Billing Address</h5>
+                        <a href="javascript:void(0)" class="add_new_bill_address_div open-address-modal btn btn-sm btn-outline-dark d-inline-flex align-items-center gap-2 py-1 px-3 {{ $UserBillAddressData->isNotEmpty() ? 'invisible' : '' }}" data-type="billing" data-action="add" data-is-checkout="1" style="font-size: 12.5px; font-weight: 600; border-radius: 20px; white-space: nowrap; transition: opacity 0.15s ease, visibility 0.15s ease;">
+                            <i class="fa fa-plus-circle text-warning" style="font-size: 14px;"></i>
+                            <span>Add New</span>
+                        </a>
+                    </div>
                     {{-- 🟢 Logged-in real user --}}
-                    <div style="margin-top:20px;margin-bottom:20px;">
+                    <div style="margin-top:15px;margin-bottom:20px;">
                         <div class="check-group">
                             <input 
                                 class="form-check-input" 
                                 type="checkbox" 
                                 name="same_address"
                                 value="1"
-                                id="sameAddress"
-                                style="transform: scale(1.3); margin-right: 10px; border: 1px solid #858584;"
+                                id="sameAddress" style="transform: scale(1.3); margin-right: 10px; border: 1px solid #858584; cursor: pointer;"
                             >
-                            <label class="form-check-label">
+                            <label class="form-check-label" for="sameAddress" style="cursor: pointer;">
                                 <span style="color: #858584; font-size:20px;">
                                     Same as shipping address.
                                 </span>
@@ -783,63 +1234,29 @@
                         </div>
                     </div>
 
-                    {{-- Optional: billing form fields go here --}}
+                    <div id="billingAddressContainer">
+                        @include('frontend.checkout.partials.billing-address-list', ['UserBillAddressData' => $UserBillAddressData, 'user' => $user])
+                    </div>
+                    <p class="mt-2 mb-1"><span class="error red-text" id="billing_address_error"></span></p>
+                    <form class="checkout-form billAddressEditform d-none" id="billAddressEditForm">
+                    </form>
 
                     @else
                     {{-- 🟡 Guest user OR no user --}}
                     {{-- Hide checkbox and send value automatically --}}
-                    <input type="hidden" name="same_address" value="1">
+                    <input type="hidden" name="same_address" id="sameAddress" value="1">
                     @endif
-                    
-                    <div id="billingAddressContainer">
-                        @if($UserBillAddressData->isEmpty() && !$user->is_guest_user == 1)
-                            <div class="mt-20">
-                                <a href="{{ route('add-bill-address') }}" ><u>Add New Billing Address.</u></a>
-                            </div>
-                        @else
-                            @foreach($UserBillAddressData as $key=>$data)
-                            <form class="checkout-form">
-                                <div class="address-group">
-                                        <div class="detail">
-                                            <h5>Default Billing address</h5>
-                                            <p class="black-text">
-                                                @php
-                                                ($data->name)? $address = $data->name : '';
-                                                ($data->address)? $address .= ', <br>'.$data->address: '';
-                                                ($data->area->title)? $address .= ', <br>'.$data->area->title : '';
-                                                ($data->region->title)? $address .= ', <br>'.$data->region->title : '';
-                                                ($data->country->name)? $address .= ',<br> '.$data->country->name : '';
-
-                                                $phone_number = '(+'.$data->phonecode.') '.$data->phone;
-                                                ($phone_number)?$address .= ',<br> '.$phone_number : '';
-                                                echo $address ;
-                                                @endphp
-                                            </p>
-                                        </div>
-                               
-                                    <input type="hidden" name="bill_address_id" id="bill_address_id" value="{{@$data->id}}">
-                                    <input type="hidden" class="user_bill_address_id" name="user_bill_address_id" id="user_bill_address_id" value="{{@$data->id}}"> 
-                                    <a href="javascript:void(0)" class="border-button EditBillAddress">{{@Helper::language('edit_label')}}</a>
-                                </div>
-                                @endforeach
-                            </form>
-                        @endif
-                    </div>
-               
-
-                    {{-- Edit Bill address --}}
-                    <form class="checkout-form billAddressEditform d-none" id="billAddressEditForm">
-                    </form>
 
                 </div>
                 <div class="col-xl-4 col-md-6 checkout-col store-contact-information" style="display: none;">
                     <h5 class="checkout-head">1. {{@Helper::language('store_label_web')}}</h5>
                     <div class="checkout-heading-flex-group">
                         <h5 class="mb-0">{{@Helper::language('contact_details_web')}}</h5>
-                        <?php
-                        ?>
-                        <p class="after-login">{{($userData->first_name).' '.($userData->last_name)}} | <a href="mailto:{{$userData->email}}" class="border-button">{{$userData->email}}</a></p>
-
+                        @if($isGuestUser)
+                            <p class="small text-muted mb-0" style="font-size: 12px;"><i class="fa fa-info-circle text-warning me-1"></i>Contact details from above section will be used for this order.</p>
+                        @else
+                            <p class="after-login">{{($userData->first_name).' '.($userData->last_name)}} | <a href="mailto:{{$userData->email}}" class="border-button">{{$userData->email}}</a></p>
+                        @endif
                     </div>
                     <div class="checkout-heading-flex-group">
                         <h5 class="mb-0">{{@Helper::language('select_store_web')}}</h5>
@@ -949,13 +1366,7 @@
                     @foreach ($productData as $result)
                         @php
                         $product_title = '';
-                        if (session::get('language') == 1) {
-                            $product_title = $result->get_product_details->product_name;
-                            $image_not_found = 'Image not available';
-                        } else {
-                            $product_title = $result->get_product_details->product_name_fr ? $result->get_product_details->product_name_fr : $result->get_product_details->product_name;
-                            $image_not_found = 'Image non disponible';
-                        }
+                        $product_title = $result->get_product_details->product_name; $image_not_found = 'Image not available';
                         $product_image = $result->get_product_details->get_product_images->first();
                         if($is_buy_now == 0)
                         {
@@ -1009,7 +1420,7 @@
                                 $freeItems[] = $result;
                             }
                     @endphp
-                    <div class="single-product">
+                    <div class="single-product cart-product-item" id="cart-item-row-{{ $result->id }}" data-variant-id="{{ $result->id }}">
                         <div class="product-img">
                             <a href="{{ route('productdetails', ['id' => Helper::encodeUrl($result->get_product_details->id)]) }}">
                                 @if (file_exists(public_path() . '/uploads/product/' . $product_image->image))
@@ -1025,21 +1436,27 @@
                                 <p class="quantity"> {{@Helper::language('volume')}}<span>: {{ @$result->variant_size ? $result->variant_size . ' ' . $product_unit : '' }}</span></p>
                                 @php
                                 if(empty($variant_quantity)){
-                                    $qty = Helper::getUserCartQuantity($result->id,$user_id);
+                                    $qty = (int) Helper::getUserCartQuantity($result->id,$user_id);
                                 }else{
-                                    $qty =$variant_quantity;
+                                    $qty = (int) $variant_quantity;
+                                }
+
+                                if ($qty <= 0) {
+                                    $qty = 1;
                                 }
 
                                 // Update total quantity logic
                                 $effective_qty = $is_bogo ? ($qty * 2) : $qty;
-                                $total_quantity += $effective_qty;
+                                $total_quantity += (int) $effective_qty;
 
                                 @endphp
                                  <span class="counters mb-0">
                                     <input class="counters__input" type="text"
                                         value="{{$qty}}"
-                                        name="counters" size="5" id="qty_ince_{{$result->id}}" readonly="readonly" />
-                                    <a class="counters__increment" onclick="quntityIncreaseOrDecrease('{{Helper::encodeUrl($result->get_product_details->id)}}','{{$result->id}}','incr',{{$is_offer ?? 0}});"  href="javascript:void(0)" data-id="{{$result->id}}">
+                                        name="counters" size="5" id="qty_ince_{{$result->id}}"
+                                        data-available-qty="{{ $result->available_qty ?? 0 }}"
+                                        readonly="readonly" />
+                                    <a class="counters__increment" onclick="quntityIncreaseOrDecrease('{{Helper::encodeUrl($result->get_product_details->id)}}','{{$result->id}}','incr',{{$is_offer ?? 0}}, this);"  href="javascript:void(0)" data-id="{{$result->id}}" data-available-qty="{{ $result->available_qty ?? 0 }}">
                                         <svg width="24" height="24" viewBox="0 0 24 24"
                                             fill="none" xmlns="http://www.w3.org/2000/svg">
                                             <g id="plus">
@@ -1049,7 +1466,7 @@
                                             </g>
                                         </svg>
                                     </a>
-                                    <a class="counters__decrement" style="cursor: pointer;"  onclick="quntityIncreaseOrDecrease('{{Helper::encodeUrl($result->get_product_details->id)}}','{{$result->id}}','desc',{{$is_offer ?? 0}});">
+                                    <a class="counters__decrement" style="cursor: pointer;"  onclick="quntityIncreaseOrDecrease('{{Helper::encodeUrl($result->get_product_details->id)}}','{{$result->id}}','desc',{{$is_offer ?? 0}}, this);">
                                         <svg width="24" height="24" viewBox="0 0 24 24"
                                             fill="none" xmlns="http://www.w3.org/2000/svg">
                                             <path
@@ -1078,16 +1495,16 @@
 
                                     @if ($final_price < $single_original_price)
                                         <h5>
-                                            {{ $final_price }}{{ Helper::Settings('currency_symbol') }}
-                                            <span>{{ $single_original_price }}{{ Helper::Settings('currency_symbol') }}</span>
+                                            {{ Helper::numberFormat($final_price) }}{{ Helper::Settings('currency_symbol') }}
+                                            <span>{{ Helper::numberFormat($single_original_price) }}{{ Helper::Settings('currency_symbol') }}</span>
                                         </h5>
                                     @else
-                                        <h5>{{ $single_original_price }}{{ Helper::Settings('currency_symbol') }}</h5>
+                                        <h5>{{ Helper::numberFormat($single_original_price) }}{{ Helper::Settings('currency_symbol') }}</h5>
                                     @endif
                                 </li>
 
                                 <li>
-                                    <a href="javascript:void(0)" onclick="removeCartItem('{{ $result->id }}')" class="link-button">{{@Helper::language('remove_btn')}}</a>
+                                    <a href="javascript:void(0)" onclick="removeCartItem('{{ $result->id }}', this)" class="link-button">{{@Helper::language('remove_btn')}}</a>
                                 </li>
                                 <input type="hidden" name="offer_status[]" value="{{ $is_offer }}">
                                 <input type="hidden" name="offer_type[]" value="{{ $offer_type ?? '' }}">
@@ -1137,22 +1554,20 @@
                 
                 <!-- Free Items Section -->
                 @if (count($freeItems) > 0)
-                    <div class="cart-item-list toggled-on free-item-section">
-                        <h5>
-                            You have unlocked {{ count($freeItems) }} free {{ count($freeItems) === 1 ? 'item' : 'items' }}! 
+                    <div class="cart-item-list toggled-on free-item-section" id="free-items-section">
+                        <h5 id="free-items-heading">
+                            You have unlocked <span id="free-items-count">{{ count($freeItems) }}</span> free <span id="free-items-unit">{{ count($freeItems) === 1 ? 'item' : 'items' }}</span>! 
                             <i class="fas fa-smile" style="font-size: 20px;"></i>
                         </h5>
                         @foreach ($freeItems as $freeItem)
                             @php
-                                $product_title = session::get('language') == 1
-                                    ? $freeItem->get_product_details->product_name
-                                    : ($freeItem->get_product_details->product_name_fr ?? $freeItem->get_product_details->product_name);
+                                $product_title = $freeItem->get_product_details->product_name;
                                 $product_image = $freeItem->get_product_details->get_product_images->first();
                                 $price_to_show = $freeItem->variant_discounted_price && $freeItem->variant_discounted_price != 0
                                     ? $freeItem->variant_discounted_price
                                     : $freeItem->variant_price;
                             @endphp
-                            <div class="single-product">
+                            <div class="single-product free-product-item" id="free-item-row-{{ $freeItem->id }}" data-variant-id="{{ $freeItem->id }}">
                                 <div class="product-img">
                                      <a href="#">
                                     @if ($product_image && file_exists(public_path('uploads/product/' . $product_image->image)))
@@ -1173,7 +1588,7 @@
                                             $qty =$variant_quantity;
                                         }
                                         @endphp
-                                        <p class="quantity"> Free {{@Helper::language('quantity')}}: <span>{{$qty}}</span></p>
+                                        <p class="quantity"> Free {{@Helper::language('quantity')}}: <span class="free-item-qty" id="free-qty-{{ $freeItem->id }}">{{$qty}}</span></p>
                                     </div>
                                     <ul>
                                         <li class="product-pricing">
@@ -1304,21 +1719,19 @@
                                 {{-- Final discounted price --}}
                                 <li>
                                     <strong></strong>
-                                    <span class="discounted">
+                                    <span class="discounted cart-final-price">
                                         {{ number_format($finalPrice, 2) }} {{ Helper::Settings('currency_symbol') }}
                                     </span>
                                 </li>
                             @else
 
-                                <li> <strong>Total MRP:</strong> <span>{{@Helper::numberFormat($original_price)}} {{Helper::Settings('currency_symbol')}}</span></li>
-                                  @if($total_discount_price>0)
-                                    <li>
-                                        <span>Discount on MRP:</span>
-                                        <span class="discounted">
-                                            - {{ number_format($total_discount_price, 2) }} {{ Helper::Settings('currency_symbol') }}
-                                        </span>
-                                    </li>
-                                @endif
+                                <li> <strong>Total MRP:</strong> <span id="total-mrp-amount">{{@Helper::numberFormat($original_price)}} {{Helper::Settings('currency_symbol')}}</span></li>
+                                <li id="li-discount-on-mrp" style="{{ $total_discount_price > 0 ? '' : 'display: none;' }}">
+                                    <span>Discount on MRP:</span>
+                                    <span class="discounted" id="discount-on-mrp-amount">
+                                        - {{ number_format($total_discount_price, 2) }} {{ Helper::Settings('currency_symbol') }}
+                                    </span>
+                                </li>
                                 
                             @endif
                         </div>
@@ -1340,6 +1753,7 @@
                         <input type="hidden" value="" id="coupon_code_id">
                         <input type="hidden" value="" id="coupon_percentage">
                         <input type="hidden" value="" id="coupon_code_amount">
+                        <input type="hidden" value="" id="coupon_min_amount">
 
                         <li id="li-reward" style="display: none;"><span>Reward Discount</span> <span id="reward_amount_text"></span></li>
                         <input type="hidden" value="" id="reward_id">
@@ -1424,48 +1838,14 @@
         });
     });
 
-    var scrolled = 0;
-    $('.EditAddress').click(function() {
+    // Edit address handlers are unified and delegated via .open-address-modal in address-modal.blade.php
 
-        $('#addressEditForm').addClass('d-none');
-        $(document).find("#addressNewForm").html('');
-        $(document).find("#billAddressEditForm").html('');
-        var middleOfPage = $(document).height() / 2;
 
-        // Scroll to the middle of the page with animation
-        $('html, body').animate({
-            scrollTop: middleOfPage
-        }, 1000);
-
-    });
-
-    // Bill Address
-    $('.EditBillAddress').click(function() {
-
-        $('#billAddressEditForm').addClass('d-none');
-        $(document).find("#addressNewForm").html('');
-        $(document).find("#addressEditForm").html('');
-        var middleOfPage = $(document).height() / 2;
-
-        // Scroll to the middle of the page with animation
-        $('html, body').animate({
-            scrollTop: middleOfPage
-        }, 1000);
-
-    });
-
-    $('#radioAddressSix').on('change', function () {
-        if ($(this).is(':checked')) {
-            $('.add-new-address').removeClass('d-none');
-            $('.addressNewform').removeClass('d-none');
-            $('#addressEditForm').html('');
-        } else {
-            $('.add-new-address').addClass('d-none');
-        }
-    });
 
     var validation_name_required = "{{ \Helper::language('name_field_is_required'); }}";
     var validation_name_max_required = "{{ \Helper::language('the_name_may_not_be_greater_than_40_characters'); }}";
+    var validation_email_required = "{{ \Helper::language('email_field_required') ?: 'Email field is required'; }}";
+    var validation_email = "{{ \Helper::language('enter_valid_email_validation') ?: 'Please enter a valid email'; }}";
     var validation_phone_required = "{{ \Helper::language('phone_number_field_is_required'); }}";
     var validation_phone_minlength = "{{ \Helper::language('phone_number_min_max'); }}";
     var validation_phone_maxlength = "{{ \Helper::language('phone_number_min_max'); }}";
@@ -1545,36 +1925,8 @@
         }
     });
 
-    $('.EditAddress').click(function(e) {
-        e.preventDefault()
-        var user_address_id = $(this).siblings(".user_address_id").val();
-
-        var csrf = "{{ csrf_token() }}";
-
-        $.ajax({
-            url: "{{ url('/checkoutedit-address') }}" + "/" + user_address_id,
-            data: {
-                'user_address_id': user_address_id
-            },
-            headers: {
-                'X-CSRF-TOKEN': csrf
-            },
-            type: "GET",
-
-            beforeSend: function() {
-                $(".loader").fadeIn();
-                $('.loader').css("visibility", "visible");
-            },
-            success: function(response) {
-                $('.loader').css("visibility", "hidden");
-                $('.addressNewform').addClass('d-none');
-                $('.billAddressEditform').addClass('d-none');
-                $('.editAddressForm').addClass('d-none');
-                $('.addressEditform').removeClass('d-none');
-                $(document).find("#addressEditForm").html(response.html);
-            },
-        });
-    })
+    // Handled by unified openAddressModal
+    /* $('.EditAddress') moved to modal */
 
     // Bill Adddress
     var test2=$("#billAddressEditForm").validate({
@@ -1646,35 +1998,8 @@
 
 
 
-    $('.EditBillAddress').click(function(e) {
-        e.preventDefault()
-        var user_address_id = $(this).siblings(".user_bill_address_id").val();
-
-        var csrf = "{{ csrf_token() }}";
-
-        $.ajax({
-            url: "{{ url('/checkoutedit-bill-address') }}" + "/" + user_address_id,
-            data: {
-                'user_address_id': user_address_id
-            },
-            headers: {
-                'X-CSRF-TOKEN': csrf
-            },
-            type: "GET",
-
-            beforeSend: function() {
-                $(".loader").fadeIn();
-                $('.loader').css("visibility", "visible");
-            },
-            success: function(response) {
-                $('.loader').css("visibility", "hidden");
-                $('.addressNewform').addClass('d-none');
-                $('.addressEditform').addClass('d-none');
-                $('.billAddressEditform').removeClass('d-none');
-                $(document).find("#billAddressEditForm").html(response.html);
-            },
-        });
-    })
+    // Handled by unified openAddressModal
+    /* $('.EditBillAddress') moved to modal */
 
     function getSubCatList(thisitem) {
 
@@ -1901,12 +2226,13 @@
         }
     });
     function placeOrder() {
+        window.isPlacingOrder = true;
 
         var purchase_val = $("input[name='purchase_radio']:checked").val();
         var payment_method = $("input[name='payment-method']");
         var user_address_id = $("input[name='address_radio']");
         var store_location_radio = $("input[name='store_location_radio']");
-        $("#user_address_error,#payment_method_error,#terms_conditions_error,#store_location_radio_error").text('');
+        $("#user_address_error,#billing_address_error,#payment_method_error,#terms_conditions_error,#store_location_radio_error").text('').html('');
         var coupon_code_id = $("#coupon_code_id").val();
         var coupon_percentage = $("#coupon_percentage").val();
 
@@ -1964,35 +2290,146 @@
             }
         }
 
-        // Same Address
-        var isSameAddress= $("#sameAddress").is(":checked"); 
+        // Same Address (for registered users check checkbox; for guest users, billing is always same as shipping)
+        var isSameAddress = ($("#sameAddress").length && $("#sameAddress").is(":checkbox")) 
+            ? $("#sameAddress").is(":checked") 
+            : true;
       
         // Bill address Id
         var user_bill_address_id=$("#user_bill_address_id").val();
 
-        //Online payment
+        var error = 0;
+        var firstErrorElement = null;
+
+        // 0. Contact Details Validation (Guest User)
+        var isGuestClient = {{ $isGuestUser ? 'true' : 'false' }};
+        if (isGuestClient) {
+            $('#guest_email_error, #guest_phone_error').text('');
+            var gEmail = $('#guest_email').length ? $('#guest_email').val().trim() : '';
+            var gPhone = $('#guest_phone').length ? $('#guest_phone').val().trim() : '';
+            var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+            if (!gEmail) {
+                $('#guest_email_error').text(validation_email_required);
+                if (!firstErrorElement) firstErrorElement = $('#guest_email');
+                error++;
+            } else if (!emailRegex.test(gEmail)) {
+                $('#guest_email_error').text(validation_email);
+                if (!firstErrorElement) firstErrorElement = $('#guest_email');
+                error++;
+            }
+
+            if (!gPhone) {
+                $('#guest_phone_error').text(validation_phone_required);
+                if (!firstErrorElement) firstErrorElement = $('#guest_phone');
+                error++;
+            } else if (gPhone.length < 8) {
+                $('#guest_phone_error').text(validation_phone_minlength);
+                if (!firstErrorElement) firstErrorElement = $('#guest_phone');
+                error++;
+            }
+
+            // Sync hidden userPhone for the order
+            $('#userPhone').val(gPhone);
+        } else {
+            var userName = $('#userName').val();
+            var userPhone = $('#userPhone').val();
+            if (!userName) {
+                Swal.fire({
+                    icon: "warning",
+                    title: "Missing Information",
+                    text: "Please Update Profile Information before checking out!",
+                    customClass: 
+                    {
+                        confirmButton: 'swal-custom-confirm',
+                        popup: 'swal-small-popup'
+                    }
+                }).then(() => {
+                    location.href = "{{ route('edit-profile') }}";
+                });
+                return false; 
+            }
+        }
+
+        // 1. Delivery / Shipping Address Validation
         if (purchase_val == 1) {
-            var error = 0;
             if (!user_address_id.is(":checked")) {
                 $("#user_address_error").text(checkout_user_address);
+                if (!firstErrorElement) firstErrorElement = $('#user_address_error');
                 error++;
+            } else {
+                var checkedRadio = $('input[name="address_radio"]:checked');
+                var hasLoc = checkedRadio.attr('data-has-location');
+                if (hasLoc === '0' || hasLoc === 0) {
+                    $("#user_address_error").text('Delivery location is not set on map for the selected address. Please click "Set on Map" or "Edit" to pin location.');
+                    if (!firstErrorElement) firstErrorElement = checkedRadio.closest('.address-group');
+                    error++;
+                } else {
+                    var servCheck = checkSelectedAddressServiceability(checkedRadio);
+                    if (!servCheck.serviceable) {
+                        showAddressServiceabilityError(servCheck.message);
+                        if (!firstErrorElement) firstErrorElement = checkedRadio.closest('.address-group');
+                        error++;
+                    }
+                }
             }
         } else {
-            var error = 0;
             if (!store_location_radio.is(":checked")) {
                 $("#store_location_radio_error").text(checkout_store_address);
+                if (!firstErrorElement) firstErrorElement = $('#store_location_radio_error');
                 error++;
             }
         }
+
+        // 2. Billing Address Validation (if distinct billing address is selected)
+        if (purchase_val == 1 && !isSameAddress && $('#billingAddressContainer').length > 0 && !$('#billingAddressContainer').hasClass('d-none')) {
+            var billInput = $('#user_bill_address_id');
+            if (!billInput.length || !billInput.val()) {
+                $("#billing_address_error").text('Please add a billing address, or check "Same as shipping address" to continue.');
+                if (!firstErrorElement) {
+                    firstErrorElement = ($('#billingAddressContainer').length ? $('#billingAddressContainer') : $('#sameAddress').closest('.check-group'));
+                }
+                error++;
+            } else {
+                var billHasLoc = billInput.attr('data-has-location');
+                if (billHasLoc === '0' || billHasLoc === 0) {
+                    $("#billing_address_error").text('Selected billing address does not have a location set on the map. Please click "Set on Map" or "Edit" on your billing address before placing order.');
+                    if (!firstErrorElement) firstErrorElement = $('#billingAddressContainer');
+                    error++;
+                }
+            }
+        }
+
+        // 3. Payment Method Validation
         if (!payment_method.is(":checked")) {
             $("#payment_method_error").text(checkout_payment_error);
-            error++
+            if (!firstErrorElement) firstErrorElement = $('#payment_method_error');
+            error++;
         }
+
+        // 4. Terms and Conditions Validation
         if (!$("#terms_conditions").is(":checked")) {
             $("#terms_conditions_error").text(checkout_terms_conditions);
-            error++
+            if (!firstErrorElement) firstErrorElement = $('#terms_conditions_error');
+            error++;
         }
+
         if (error != 0) {
+            if (firstErrorElement && firstErrorElement.length) {
+                if (firstErrorElement.closest('#shippingAddressScrollContainer').length) {
+                    if (typeof scrollAddressIntoView === 'function') {
+                        scrollAddressIntoView(firstErrorElement, true);
+                    } else {
+                        $('html, body').animate({
+                            scrollTop: firstErrorElement.offset().top - 120
+                        }, 500);
+                    }
+                } else {
+                    $('html, body').animate({
+                        scrollTop: firstErrorElement.offset().top - 120
+                    }, 500);
+                }
+            }
             return false;
         }
 
@@ -2018,60 +2455,46 @@
 
         let currentTotal = parseAmount(grandTotalElement.innerText)- giftAmount - parseFloat(deliveryAmount)+parseFloat(couponAmount);
 
-        // Check user Details
-        var userName = $('#userName').val();
-        var userPhone = $('#userPhone').val();
-        console.log(userName , userPhone);
-        // if (!userName || !userPhone) {
-        if (!userName) {
-        Swal.fire({
-            icon: "warning",
-            title: "Missing Information",
-            text: "Please Update Profile Information before checking out!",
-            customClass: 
-            {
-                confirmButton: 'swal-custom-confirm',
-                popup: 'swal-small-popup'
-            }
-        }).then(() => {
-            location.href = "/edit-profile";
-        });
-        return false; 
-        }
-
-        $.ajax({
-            type: "post",
-            data: {
-                purchase_type: purchase_val,
-                user_address_id: user_address_id,
-                user_bill_address_id:user_bill_address_id,
-                isSameAddress:isSameAddress,
-                payment_method: payment_method,
-                store_location_id: store_location_radio,
-                coupon_code_id: coupon_code_id,
-                coupon_percentage: coupon_percentage,
-                reward_id:reward_id,
-                conversion_rate:conversion_rate,
-                reward_points:reward_points,
-                delivery_charge: delivery_charge,
-                tax: tax,
-                is_buy_now:is_buy_now,
-                pvariant_Ids:pvariant_Ids,
-                bogo_status:bogo_status,
-                offer_status:offer_status,
-                discount_amount:discount_amount,
-                offer_type:offer_type,
-                buy_quantity:buy_quantity,
-                buy_org_price:buy_org_price,
-                buy_discounted_price:buy_discounted_price,
-                giftRecipient:giftRecipient,
-                giftMessage:giftMessage,
-                giftAmount:giftAmount,
-                discountFlag:discountFlag,
-                discountAmount:discountAmount,
-                currentTotal:currentTotal
-            },
-            url: "{{ route('storeCheckout') }}",
+        var executeAjaxOrder = function(recaptchaToken) {
+            $.ajax({
+                type: "post",
+                data: {
+                    purchase_type: purchase_val,
+                    user_address_id: user_address_id,
+                    user_bill_address_id:user_bill_address_id,
+                    isSameAddress:isSameAddress,
+                    payment_method: payment_method,
+                    store_location_id: store_location_radio,
+                    coupon_code_id: coupon_code_id,
+                    coupon_percentage: coupon_percentage,
+                    reward_id:reward_id,
+                    conversion_rate:conversion_rate,
+                    reward_points:reward_points,
+                    delivery_charge: delivery_charge,
+                    tax: tax,
+                    is_buy_now:is_buy_now,
+                    pvariant_Ids:pvariant_Ids,
+                    bogo_status:bogo_status,
+                    offer_status:offer_status,
+                    discount_amount:discount_amount,
+                    offer_type:offer_type,
+                    buy_quantity:buy_quantity,
+                    buy_org_price:buy_org_price,
+                    buy_discounted_price:buy_discounted_price,
+                    giftRecipient:giftRecipient,
+                    giftMessage:giftMessage,
+                    giftAmount:giftAmount,
+                    discountFlag:discountFlag,
+                    discountAmount:discountAmount,
+                    currentTotal:currentTotal,
+                    mode: '{{ request("mode") }}',
+                    guest_name: $('#userName').length ? $('#userName').val().trim() : '',
+                    guest_email: $('#guest_email').length ? $('#guest_email').val().trim() : '',
+                    guest_phone: $('#guest_phone').length ? $('#guest_phone').val().trim() : '',
+                    guest_phone_code: $('#guest_phone_code').length ? $('#guest_phone_code').val() : '233',
+                    'g-recaptcha-response': recaptchaToken || ''
+                },
+                url: "{{ route('storeCheckout') }}",
             beforeSend: function() {
                 $(".loader").fadeIn();
                 $('.loader').css("visibility", "visible");
@@ -2079,11 +2502,84 @@
             success: function(response) {
                 $('.loader').css("visibility", "hidden");
                 if (response.error == true) {
+                    if (response.type === 'recaptcha') {
+                        Swal.fire({
+                            icon: "error",
+                            title: "Security Verification",
+                            text: response.message || "Security check failed. Please refresh and try again.",
+                        });
+                        return false;
+                    }
+                    if (response.type === 'guest_email') {
+                        // $('#guest_email_error').text(response.message);
+                        var $gBox = $('#guest_email');
+                        if (response.already_registered && typeof openInlineLoginModal === 'function') {
+                            openInlineLoginModal($gBox.val().trim(), response.message);
+                        } else if ($gBox.length) {
+                            $('html, body').animate({
+                                scrollTop: $gBox.offset().top - 120
+                            }, 500);
+                        }
+                        return false;
+                    }
+                    if (response.type === 'guest_phone') {
+                        // $('#guest_phone_error').text(response.message);
+                        var $gBox = $('#guest_phone');
+                        if (response.already_registered && typeof openInlineLoginModal === 'function') {
+                            openInlineLoginModal($gBox.val().trim(), response.message);
+                        } else if ($gBox.length) {
+                            $('html, body').animate({
+                                scrollTop: $gBox.offset().top - 120
+                            }, 500);
+                        }
+                        return false;
+                    }
+                    if (response.type === 'billing_address') {
+                        $("#billing_address_error").text(response.message);
+                        var scrollTarget = $('#billingAddressContainer').length ? $('#billingAddressContainer') : $('#sameAddress').closest('.check-group');
+                        if (scrollTarget.length) {
+                            $('html, body').animate({
+                                scrollTop: scrollTarget.offset().top - 120
+                            }, 500);
+                        }
+                        return false;
+                    }
+                    if (response.type === 'daily_limit') {
+                        Swal.fire({
+                            icon: "warning",
+                            title: "Daily Order Limit Reached",
+                            text: response.message,
+                            showCancelButton: true,
+                            confirmButtonText: "Login / Register",
+                            cancelButtonText: "Close",
+                            customClass: {
+                                confirmButton: 'swal-custom-confirm',
+                                popup: 'swal-small-popup'
+                            }
+                        }).then((result) => {
+                            if (result.isConfirmed) {
+                                window.location.href = "{{ route('websitelogin') }}";
+                            }
+                        });
+                        return false;
+                    }
                     Swal.fire({
-                        title: "",
+                        icon: response.type === 'address' ? "warning" : "error",
+                        title: response.type === 'address' ? "Delivery Address Required" : "",
                         text: response.message,
                     }).then((result) => {
-                        if (result.isConfirmed) {
+                        if (response.type === 'address') {
+                            var $addr = $('input[name="address_radio"]:checked').closest('.address-group');
+                            if ($addr.length) {
+                                if (typeof scrollAddressIntoView === 'function') {
+                                    scrollAddressIntoView($addr, true);
+                                } else {
+                                    $('html, body').animate({
+                                        scrollTop: $addr.offset().top - 120
+                                    }, 500);
+                                }
+                            }
+                        } else if (result.isConfirmed) {
                             var redirectUrl = 'cart/';
                             window.location.href = redirectUrl;
                         }
@@ -2094,38 +2590,215 @@
                         var redirectUrl = response.redirect_url;
                         window.location.href = redirectUrl;    
                     }else{
-                        var redirectUrl = 'thankyou/' + response.order_id + '/' + response.earnedpoints;
+                        var redirectUrl = "{{ url('thankyou') }}/" + response.order_id + '/' + response.earnedpoints;
                         window.location.href = redirectUrl;
                     }
                 }
 
             }
         });
+    };
+
+    if (typeof getReCaptchaToken === 'function') {
+        getReCaptchaToken('checkout', function(token) {
+            executeAjaxOrder(token);
+        });
+    } else {
+        executeAjaxOrder('');
+    }
 
     }
+    window.isSelectedAddressServiceable = true;
+
+    function checkSelectedAddressServiceability(radioEl) {
+        if (!radioEl || !radioEl.length) {
+            return { serviceable: true };
+        }
+
+        var attrServ = radioEl.attr('data-serviceable');
+        var attrMsg = radioEl.attr('data-service-message');
+        if (attrServ === '0' && attrMsg) {
+            return {
+                serviceable: false,
+                message: attrMsg
+            };
+        }
+
+        if (!window.allowedServiceLocations || !window.allowedServiceLocations.length) {
+            return { serviceable: true };
+        }
+
+        var countryId = radioEl.attr('data-country-id');
+        var countryName = (radioEl.attr('data-country-name') || '').trim();
+        var regionId = radioEl.attr('data-region-id');
+        var regionTitle = (radioEl.attr('data-region-title') || radioEl.attr('data-state') || '').trim();
+        var areaId = radioEl.attr('data-area-id');
+        var areaTitle = (radioEl.attr('data-area-title') || radioEl.attr('data-city') || '').trim();
+
+        // 1. Country Check
+        var matchedCountry = null;
+        for (var i = 0; i < window.allowedServiceLocations.length; i++) {
+            var c = window.allowedServiceLocations[i];
+            if (countryId && String(c.id) === String(countryId)) {
+                matchedCountry = c;
+                break;
+            }
+            if (countryName && c.name && (countryName.toLowerCase() === c.name.toLowerCase() || countryName.toLowerCase().indexOf(c.name.toLowerCase()) !== -1 || c.name.toLowerCase().indexOf(countryName.toLowerCase()) !== -1)) {
+                matchedCountry = c;
+                break;
+            }
+        }
+
+        var allowedCountriesList = window.allowedServiceLocations.map(function(x){ return x.name; }).join(', ');
+
+        if (!matchedCountry) {
+            return {
+                serviceable: false,
+                type: 'country',
+                message: 'Delivery not available in ' + (countryName || 'this country') + '. Only Available in: ' + allowedCountriesList
+            };
+        }
+
+        // 2. Region Check
+        var matchedRegion = null;
+        var regions = matchedCountry.regions || [];
+        for (var j = 0; j < regions.length; j++) {
+            var r = regions[j];
+            if (regionId && String(r.id) === String(regionId)) {
+                matchedRegion = r;
+                break;
+            }
+            if (regionTitle && r.title && (regionTitle.toLowerCase() === r.title.toLowerCase() || regionTitle.toLowerCase().indexOf(r.title.toLowerCase()) !== -1 || r.title.toLowerCase().indexOf(regionTitle.toLowerCase()) !== -1)) {
+                matchedRegion = r;
+                break;
+            }
+        }
+
+        var allowedRegionsList = regions.map(function(x){ return x.title; }).join(', ');
+
+        if (!matchedRegion) {
+            return {
+                serviceable: false,
+                type: 'region',
+                country: matchedCountry,
+                message: 'Delivery not available in ' + (regionTitle || 'this region') + '. Only Available in: ' + allowedRegionsList
+            };
+        }
+
+        // 3. Area Check
+        var matchedArea = null;
+        var areas = matchedRegion.areas || [];
+        for (var k = 0; k < areas.length; k++) {
+            var a = areas[k];
+            if (areaId && String(a.id) === String(areaId)) {
+                matchedArea = a;
+                break;
+            }
+            if (areaTitle && a.title && (areaTitle.toLowerCase() === a.title.toLowerCase() || areaTitle.toLowerCase().indexOf(a.title.toLowerCase()) !== -1 || areaTitle.toLowerCase().indexOf(areaTitle.toLowerCase()) !== -1)) {
+                matchedArea = a;
+                break;
+            }
+        }
+
+        var allowedAreasList = areas.map(function(x){ return x.title; }).join(', ');
+
+        if (!matchedArea) {
+            return {
+                serviceable: false,
+                type: 'area',
+                country: matchedCountry,
+                region: matchedRegion,
+                message: 'Delivery not available in ' + (areaTitle || 'this location') + '. Only Available in: ' + allowedAreasList
+            };
+        }
+
+        return {
+            serviceable: true,
+            country: matchedCountry,
+            region: matchedRegion,
+            area: matchedArea
+        };
+    }
+
+    function showAddressServiceabilityError(msg) {
+        window.isSelectedAddressServiceable = false;
+        $("#user_address_error").text(msg);
+    }
+
+    function clearAddressServiceabilityError() {
+        window.isSelectedAddressServiceable = true;
+        $("#user_address_error").text('');
+    }
+
     $(document).ready(function() {
-        if ($("input[name='address_radio']:checked")) {
-            var user_address_id = $("input[name='address_radio']").val();
+        var checkedRadio = $("input[name='address_radio']:checked");
+        if (checkedRadio.length) {
+            var user_address_id = checkedRadio.val();
             checkDeliveryAddressByArea(user_address_id);
         }
+
+        // Listen for address change via radio button selection
+        $(document).on('change', "input[name='address_radio']", function() {
+            var selectedId = $(this).val();
+            checkDeliveryAddressByArea(selectedId);
+        });
     });
 
     function parseAmount(text) {
-            return parseFloat(text.replace(/[^\d.-]/g, '')) || 0;
-        }
+        return parseFloat(text.replace(/[^\d.-]/g, '')) || 0;
+    }
 
     function checkDeliveryAddressByArea(user_address_id) {
-        var purchase_type = $("input[name='purchase_radio']").val()
+        var purchase_type = $("input[name='purchase_radio']:checked").val() || $("input[name='purchase_radio']").val();
         var previousDeliveryFee = parseFloat($("#inp-delivery-fee").val()) || 0;
 
-        if (purchase_type == 1) {
+        // Check if selected address has map location
+        var radioEl = $("#radioAddress" + user_address_id);
+        if (!radioEl.length) {
+            radioEl = $("input[name='address_radio']:checked");
+        }
 
-            var checked = $("#radioAddress"+user_address_id).attr("checked");
-            
-            if(!checked){
-                $("input[name='address_radio']").removeAttr("checked");
-                $("#radioAddress"+user_address_id).attr("checked", true);
-            } 
+        var hasLoc = radioEl.attr('data-has-location');
+        if (hasLoc === '0' || hasLoc === 0) {
+            clearAddressServiceabilityError();
+            $("#user_address_error").text('Delivery location is not set on map for the selected address. Please click "Set on Map" or "Edit" to pin location.');
+            if (typeof scrollAddressIntoView === 'function') {
+                scrollAddressIntoView(radioEl.closest('.address-group'), false);
+            }
+            return;
+        }
+
+        // Check serviceability of Country, Region, and Area
+        var servCheck = checkSelectedAddressServiceability(radioEl);
+        if (!servCheck.serviceable) {
+            showAddressServiceabilityError(servCheck.message);
+
+            $("#inp-delivery-fee").val(0);
+            $("#delivery_fee").text("Not Available").addClass('text-danger');
+            $("#delivery_charge").removeClass('delivery-display');
+            $("#delivery_fee").removeClass('delivery-display');
+            $("#delivery_li").show();
+
+            let grandTotalElement = document.getElementById('grand-total-amount');
+            let currentTotal = parseAmount(grandTotalElement.innerText) - previousDeliveryFee;
+            $("#grand-total-amount").text(currentTotal.toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
+            $("#inp-grand-total-amount").val(currentTotal.toFixed(2));
+
+            if (typeof scrollAddressIntoView === 'function') {
+                scrollAddressIntoView(radioEl.closest('.address-group'), false);
+            }
+            return;
+        }
+
+        clearAddressServiceabilityError();
+        $("#delivery_fee").removeClass('text-danger');
+
+        if (purchase_type == 1) {
+            var checked = $("#radioAddress" + user_address_id).prop("checked");
+            if (!checked) {
+                $("input[name='address_radio']").prop("checked", false);
+                $("#radioAddress" + user_address_id).prop("checked", true);
+            }
 
             var coupon_code_id = $("#coupon_code_id").val();
             var is_buy_now = $('#buy-now').val();
@@ -2142,39 +2815,50 @@
                     is_buy_now: is_buy_now,
                     pvariant_Ids: pvariant_Ids,
                     buy_quantity: buy_quantity,
-                    currentTotal:currentTotal,
+                    currentTotal: currentTotal,
                     previousDeliveryFee: previousDeliveryFee
                 },
                 url: "{{ route('userAreaTax') }}",
                 success: function(response) {
+                    if (response.serviceable === false || response.error) {
+                        showAddressServiceabilityError(response.message || 'Delivery not available in selected location.');
+                        $("#inp-delivery-fee").val(0);
+                        $("#delivery_fee").text("Not Available").addClass('text-danger');
+                        $("#delivery_charge").removeClass('delivery-display');
+                        $("#delivery_fee").removeClass('delivery-display');
+                        let grandTotal = parseFloat(response.grand_total_amount);
+                        $("#grand-total-amount").text(grandTotal.toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
+                        $("#inp-grand-total-amount").val(grandTotal.toFixed(2));
+                        $("#delivery_li").show();
+                        return;
+                    }
+
+                    clearAddressServiceabilityError();
+                    $("#delivery_fee").removeClass('text-danger');
+
                     if (response.coupon_code_price != "") {
-                        $('#coupon_code_amount_text').text('-' + response.coupon_code_price + "{{Helper::Settings('currency_symbol')}}");
+                        $('#coupon_code_amount_text').text('-' + parseFloat(response.coupon_code_price || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
                     }
                     let grandTotal = parseFloat(response.grand_total_amount);
                     let deliveryFee = parseFloat(response.delivery_fee);
-                    if(deliveryFee>0)
-                    {
+                    if (deliveryFee > 0) {
                         $("#delivery_fee").text(deliveryFee.toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
                         $("#delivery_charge").removeClass('delivery-display');
                         $("#delivery_fee").removeClass('delivery-display');
-                    }
-                    else
-                    {
-                         $("#delivery_fee").text("Yay! free delivery");
+                    } else {
+                        $("#delivery_fee").text("Yay! free delivery");
                     }
 
                     $("#inp-delivery-fee").val(deliveryFee);
                     $("#grand-total-amount").text(grandTotal.toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
                     $("#inp-grand-total-amount").val(grandTotal.toFixed(2));
-                
-
                     $("#delivery_li").show();
                 }
             });
         }
     }
 
-    function removeCartItem(variant_id) {
+    function removeCartItem(variant_id, btnElement) {
         Swal.fire({
             text: "{{Helper::language('remove_cart_product')}}",
             showCancelButton: true,
@@ -2189,13 +2873,63 @@
 
         }).then((result) => {
             if (result.isConfirmed) {
+                const _token = $('meta[name="csrf-token"]').attr('content');
+                const $itemRow = btnElement 
+                    ? $(btnElement).closest('.cart-product-item, .single-product') 
+                    : $('#qty_ince_' + variant_id).closest('.cart-product-item, .single-product');
+
                 $.ajax({
                     type: "post",
                     data: {
-                        variant_id: variant_id
+                        variant_id: variant_id,
+                        _token: _token
                     },
                     url: "{{ route('cartremove') }}",
-                    success: function(data) {
+                    success: function(response) {
+                        const remainingItems = $(".cart-item-list:not(.free-item-section) .single-product").length - 1;
+
+                        // Update floating & header cart counters
+                        if (typeof response.cart_count !== 'undefined') {
+                            $(".cart-item-total-count").html(response.cart_count);
+                            $(".cart-item-total-count-floating").html(response.cart_count);
+                            $("#cartCount").html(response.cart_count);
+                        }
+
+                        if (response.cart_count === 0 || response.empty || remainingItems <= 0) {
+                            // If cart became empty, redirect to cart page where empty state is displayed
+                            window.location.href = "{{ route('cart') }}";
+                        } else {
+                            // Smoothly remove item from DOM and recalculate all checkout totals & coupons
+                            $itemRow.fadeOut(300, function() {
+                                $(this).remove();
+
+                                // Also remove corresponding free item if this was BOGO
+                                const $freeRow = $('#free-item-row-' + variant_id);
+                                if ($freeRow.length) {
+                                    $freeRow.remove();
+                                    const remainingFree = $('.free-product-item').length;
+                                    $('#freeItemCount').val(remainingFree);
+                                    if (remainingFree <= 0) {
+                                        $('#free-items-section, .free-item-section').fadeOut(300, function() {
+                                            $(this).remove();
+                                        });
+                                    } else {
+                                        $('#free-items-count').text(remainingFree);
+                                        $('#free-items-unit').text(remainingFree === 1 ? 'item' : 'items');
+                                        $('#free-items-heading').html(
+                                            'You have unlocked <span id="free-items-count">' + remainingFree + '</span> free <span id="free-items-unit">' + (remainingFree === 1 ? 'item' : 'items') + '</span>! <i class="fas fa-smile" style="font-size: 20px;"></i>'
+                                        );
+                                    }
+                                }
+
+                                updateCheckoutTotals(response);
+                                if (typeof updateCartUI === 'function') {
+                                    updateCartUI();
+                                }
+                            });
+                        }
+                    },
+                    error: function() {
                         location.reload();
                     }
                 });
@@ -2255,7 +2989,7 @@
 
 
             // Delivery Fee remove from Total
-            let deliveryFee=parseFloat(document.getElementById('inp-delivery-fee').value);
+            let deliveryFee = parseFloat(document.getElementById('inp-delivery-fee').value) || 0;
             currentTotal=currentTotal-deliveryFee;
 
             // Gift price remove from Total
@@ -2286,19 +3020,21 @@
                 $("#coupon_error").text(coupon_error_msg).css('color', 'red');
                 return false;
             }
-            $.ajax({
-                type: "post",
-                data: {
-                    coupon_code: coupon_code,
-                    user_address_id: user_address_id,
-                    is_buy_now: is_buy_now,
-                    pvariant_Ids: pvariant_Ids,
-                    buy_quantity: buy_quantity,
-                    bogo_status:bogo_status,
-                    purchase_type: purchase_type,
-                    currentTotal:currentTotal,
-                },
-                url: "{{ route('applyCoupon') }}",
+            window.getReCaptchaToken('apply_coupon', function (recaptchaToken) {
+                $.ajax({
+                    type: "post",
+                    data: {
+                        coupon_code: coupon_code,
+                        user_address_id: user_address_id,
+                        is_buy_now: is_buy_now,
+                        pvariant_Ids: pvariant_Ids,
+                        buy_quantity: buy_quantity,
+                        bogo_status:bogo_status,
+                        purchase_type: purchase_type,
+                        currentTotal:currentTotal,
+                        'g-recaptcha-response': recaptchaToken
+                    },
+                    url: "{{ route('applyCoupon') }}",
                 success: function(response) {
                     let deliveryFee = parseFloat(response.delivery_fee);
                     let grandTotal = parseFloat(response.grand_total_amount);
@@ -2311,7 +3047,7 @@
                     if (response.code_id == "") {
                         $("#coupon_error").text(response.message).css('color', 'red');
                     } else {
-                        $('#coupon_code_amount_text').text('-' + response.coupon_code_price + " {{Helper::Settings('currency_symbol')}}");
+                        $('#coupon_code_amount_text').text('-' + parseFloat(response.coupon_code_price || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
                         $("#li-coupon").show();
                         $("#delivery_li").show();
 
@@ -2338,17 +3074,18 @@
 
 
                         $("#applied-code").text(coupon_code);
-                        $("#coupon-saved-msg").html(`You just saved <strong>${response.coupon_code_price} {{Helper::Settings('currency_symbol')}}</strong> on your order`);
+                        $("#coupon-saved-msg").html(`You just saved <strong>${parseFloat(response.coupon_code_price || 0).toFixed(2)} {{Helper::Settings('currency_symbol')}}</strong> on your order`);
 
                         $("#coupon_percentage").val(response.coupon_percentage);
                         $("#coupon_code_id").val(response.code_id);
                         $("#coupon_code_amount").val(parseFloat(response.coupon_code_price));
-                        $("#tax-amount").text(response.tax_amount + " {{Helper::Settings('currency_symbol')}}");
+                        $("#coupon_min_amount").val(response.minimum_amount || 0);
+                        $("#tax-amount").text(parseFloat(response.tax_amount || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
 
                        Swal.fire({
                             icon: 'success',
                             title: `<span style="color: #FBB516; font-weight: bold;">${coupon_code}</span> Applied!`,
-                            html: `Hurray! You saved <strong>${response.coupon_code_price} {{Helper::Settings('currency_symbol')}}</strong> from this coupon.`,
+                            html: `Hurray! You saved <strong>${parseFloat(response.coupon_code_price || 0).toFixed(2)} {{Helper::Settings('currency_symbol')}}</strong> from this coupon.`,
                             showConfirmButton: false,
                             timer: 2000,
                             timerProgressBar: true,
@@ -2359,6 +3096,7 @@
 
                     }
                 }
+            });
             });
         });
     });
@@ -2437,18 +3175,55 @@
 
 {{-- sames address --}}
 <script>
-     document.addEventListener("DOMContentLoaded", function () {
+    document.addEventListener("DOMContentLoaded", function () {
         const sameAddressCheckbox = document.getElementById('sameAddress');
         const billingContainer = document.getElementById('billingAddressContainer');
+        const addBillBtn = document.querySelector('.add_new_bill_address_div');
 
-        sameAddressCheckbox.addEventListener('change', function () {
-            if (this.checked) {
-                billingContainer.style.display = 'none';
+        function toggleBillingAddress() {
+            if (!sameAddressCheckbox) return;
+            const isSame = sameAddressCheckbox.type === 'checkbox' ? sameAddressCheckbox.checked : (sameAddressCheckbox.value == '1');
+            const hasBilling = billingContainer && (billingContainer.querySelector('input[name="user_bill_address_id"]') !== null || billingContainer.querySelector('.address-group') !== null);
+
+            if (isSame) {
+                if (billingContainer) billingContainer.style.display = 'none';
+                if (addBillBtn) {
+                    addBillBtn.classList.add('invisible');
+                    addBillBtn.style.setProperty('pointer-events', 'none', 'important');
+                    addBillBtn.style.setProperty('opacity', '0', 'important');
+                    addBillBtn.setAttribute('aria-hidden', 'true');
+                    addBillBtn.setAttribute('tabindex', '-1');
+                }
                 $('#billAddressEditForm').addClass('d-none');
+                $('#billing_address_error').empty();
             } else {
-                billingContainer.style.display = 'block';
+                if (billingContainer) billingContainer.style.display = 'block';
+                if (addBillBtn) {
+                    if (hasBilling) {
+                        addBillBtn.classList.add('invisible');
+                        addBillBtn.style.setProperty('pointer-events', 'none', 'important');
+                        addBillBtn.style.setProperty('opacity', '0', 'important');
+                        addBillBtn.setAttribute('aria-hidden', 'true');
+                        addBillBtn.setAttribute('tabindex', '-1');
+                    } else {
+                        addBillBtn.classList.remove('invisible');
+                        addBillBtn.classList.remove('d-none');
+                        addBillBtn.style.removeProperty('pointer-events');
+                        addBillBtn.style.removeProperty('opacity');
+                        addBillBtn.style.removeProperty('display');
+                        addBillBtn.removeAttribute('aria-hidden');
+                        addBillBtn.removeAttribute('tabindex');
+                    }
+                }
             }
-        });
+        }
+
+        if (sameAddressCheckbox) {
+            toggleBillingAddress();
+            sameAddressCheckbox.addEventListener('change', toggleBillingAddress);
+        }
+
+        window.toggleBillingAddress = toggleBillingAddress;
     });
 </script>
 
@@ -2493,63 +3268,388 @@
 </script>
 
 
-{{-- Cart Increment --}}
+{{-- Cart Increment with Debounce & Optimistic UI --}}
 <script>
-    function quntityIncreaseOrDecrease(product_id, variantId, type,is_offer) {
+    var checkoutDebounceTimers = {};
+
+    function quntityIncreaseOrDecrease(product_id, variantId, type, is_offer, btnElement) {
         const isBuyNow = $('#buy-now').val() == '1';
         let qtyInput = $("#qty_ince_" + variantId);
-        let currentQty = parseInt(qtyInput.val());
+        if (!qtyInput.length) return false;
+
+        let currentQty = parseInt(qtyInput.val()) || 1;
+        let prevQty = currentQty;
+
+        let $btn = $(btnElement);
+        let maxStock = parseInt($btn.attr('data-available-qty') || qtyInput.attr('data-available-qty') || $btn.data('available-qty') || qtyInput.data('available-qty'));
 
         if (type === 'incr') {
+            if (!isNaN(maxStock) && maxStock > 0 && currentQty >= maxStock) {
+                qtyInput.val(maxStock);
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Stock Limit',
+                        text: 'Only ' + maxStock + ' item(s) available in stock.',
+                        confirmButtonColor: '#fbb516'
+                    });
+                }
+                return false;
+            }
             currentQty += 1;
+            if (!isNaN(maxStock) && maxStock > 0 && currentQty > maxStock) {
+                currentQty = maxStock;
+            }
         } else if (type === 'desc') {
-            if (currentQty === 1) return false;
+            if (currentQty <= 1) return false;
             currentQty -= 1;
         }
 
-        qtyInput.val(currentQty); 
-
-        const _token = $('meta[name="csrf-token"]').attr('content');
-
-        if (isBuyNow) {
-            // Update Buy Now session quantity
-            $.post({
-                url: '/buy-now/update-quantity',
-                data: {
-                    quantity: currentQty,
-                    _token: _token
-                },
-                success: function (response) {
-                    if (response.status) {
-                        location.reload();
-                    } else {
-                        alert(response.message);
-                    }
-                }
-            });
-        } else {
-            // Update Cart item
-            $.ajax({
-                type: "POST",
-                url: "{{ route('cartincrement') }}",
-                data: {
-                    product_id: product_id,
-                    quantity: currentQty,
-                    variantId: variantId,
-                    offer_status: is_offer,
-                    _token: _token
-                },
-                success: function (response) {
-                    if (response.success === "true") {
-                        location.reload();
-                    }
-                }
-            });
+        // 1. Instant Optimistic UI Update - NO LAG, NO DISABLED STATE!
+        qtyInput.val(currentQty);
+        qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(currentQty);
+        if ($('#free-qty-' + variantId).length) {
+            $('#free-qty-' + variantId).text(currentQty);
         }
+        if (typeof window.updateMiniCartQty === 'function') {
+            window.updateMiniCartQty(variantId, currentQty);
+        }
+
+        // 2. Instant Local Totals Update (recalculates subtotal, discount, coupon, tax immediately)
+        updateCheckoutTotals();
+
+        // 3. Clear any pending debounce timer for this variant
+        if (checkoutDebounceTimers[variantId]) {
+            clearTimeout(checkoutDebounceTimers[variantId]);
+        }
+
+        // 4. Send request after 400ms from the LAST click
+        checkoutDebounceTimers[variantId] = setTimeout(function () {
+            const finalQty = parseInt($("#qty_ince_" + variantId).val()) || currentQty;
+            const _token = $('meta[name="csrf-token"]').attr('content');
+
+            if (isBuyNow) {
+                // Update Buy Now session quantity
+                $.post({
+                    url: '{{ url("/buy-now/update-quantity") }}',
+                    data: {
+                        quantity: finalQty,
+                        _token: _token
+                    },
+                    success: function (response) {
+                        if (response.status && response.success === 'true') {
+                            if (response.available_qty !== undefined) {
+                                $btn.attr('data-available-qty', response.available_qty).data('available-qty', response.available_qty);
+                                qtyInput.attr('data-available-qty', response.available_qty).data('available-qty', response.available_qty);
+                            }
+                            if (response.capped) {
+                                $("#qty_ince_" + variantId).val(response.capped_quantity);
+                                qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(response.capped_quantity);
+                                if (typeof window.updateMiniCartQty === 'function') {
+                                    window.updateMiniCartQty(variantId, response.capped_quantity);
+                                }
+                                if (typeof Swal !== 'undefined') {
+                                    Swal.fire({
+                                        icon: 'warning',
+                                        title: 'Stock Limit',
+                                        text: response.message || ('Only ' + response.available_qty + ' item(s) available in stock.'),
+                                        confirmButtonColor: '#fbb516'
+                                    });
+                                }
+                            }
+                            updateCheckoutTotals(response);
+                            if (typeof updateCartUI === 'function') {
+                                updateCartUI();
+                            }
+                        } else {
+                            if (response.available_qty !== undefined) {
+                                $("#qty_ince_" + variantId).val(response.available_qty);
+                                qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(response.available_qty);
+                                if (typeof window.updateMiniCartQty === 'function') {
+                                    window.updateMiniCartQty(variantId, response.available_qty);
+                                }
+                                updateCheckoutTotals();
+                            } else {
+                                $("#qty_ince_" + variantId).val(prevQty);
+                                qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(prevQty);
+                                if (typeof window.updateMiniCartQty === 'function') {
+                                    window.updateMiniCartQty(variantId, prevQty);
+                                }
+                                updateCheckoutTotals();
+                            }
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({
+                                    icon: 'warning',
+                                    title: 'Stock Limit',
+                                    text: response.message || 'Unable to update quantity',
+                                    confirmButtonColor: '#fbb516'
+                                });
+                            } else {
+                                alert(response.message || 'Unable to update quantity');
+                            }
+                        }
+                    },
+                    error: function() {
+                        $("#qty_ince_" + variantId).val(prevQty);
+                        qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(prevQty);
+                        if (typeof window.updateMiniCartQty === 'function') {
+                            window.updateMiniCartQty(variantId, prevQty);
+                        }
+                        updateCheckoutTotals();
+                    }
+                });
+            } else {
+                // Update Cart item
+                $.ajax({
+                    type: "POST",
+                    url: "{{ route('cartincrement') }}",
+                    data: {
+                        product_id: product_id,
+                        quantity: finalQty,
+                        variantId: variantId,
+                        offer_status: is_offer,
+                        _token: _token
+                    },
+                    success: function (response) {
+                        if (response.success === "true") {
+                            if (response.available_qty !== undefined) {
+                                $btn.attr('data-available-qty', response.available_qty).data('available-qty', response.available_qty);
+                                qtyInput.attr('data-available-qty', response.available_qty).data('available-qty', response.available_qty);
+                            }
+                            if (response.capped) {
+                                $("#qty_ince_" + variantId).val(response.capped_quantity);
+                                qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(response.capped_quantity);
+                                if (typeof window.updateMiniCartQty === 'function') {
+                                    window.updateMiniCartQty(variantId, response.capped_quantity);
+                                }
+                                if (typeof Swal !== 'undefined') {
+                                    Swal.fire({
+                                        icon: 'warning',
+                                        title: 'Stock Limit',
+                                        text: response.message || ('Only ' + response.available_qty + ' item(s) available in stock.'),
+                                        confirmButtonColor: '#fbb516'
+                                    });
+                                }
+                            }
+                            updateCheckoutTotals(response);
+                            if (typeof updateCartUI === 'function') {
+                                updateCartUI();
+                            }
+                        } else {
+                            if (response.available_qty !== undefined) {
+                                $("#qty_ince_" + variantId).val(response.available_qty);
+                                qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(response.available_qty);
+                                if (typeof window.updateMiniCartQty === 'function') {
+                                    window.updateMiniCartQty(variantId, response.available_qty);
+                                }
+                                updateCheckoutTotals();
+                            } else {
+                                $("#qty_ince_" + variantId).val(prevQty);
+                                qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(prevQty);
+                                if (typeof window.updateMiniCartQty === 'function') {
+                                    window.updateMiniCartQty(variantId, prevQty);
+                                }
+                                updateCheckoutTotals();
+                            }
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({
+                                    icon: 'warning',
+                                    title: 'Stock Limit',
+                                    text: response.message || 'Unable to update quantity',
+                                    confirmButtonColor: '#fbb516'
+                                });
+                            }
+                        }
+                    },
+                    error: function() {
+                        $("#qty_ince_" + variantId).val(prevQty);
+                        qtyInput.closest('.single-product').find("input[name='buy_quantity[]']").val(prevQty);
+                        if (typeof window.updateMiniCartQty === 'function') {
+                            window.updateMiniCartQty(variantId, prevQty);
+                        }
+                        updateCheckoutTotals();
+                    }
+                });
+            }
+        }, 400);
     }
 
+    /**
+     * Update DOM with new totals from AJAX response (no page reload)
+     */
+    function updateCheckoutTotals(response) {
+        const currencySymbol = '{{ Helper::Settings("currency_symbol") }}';
+        const taxPercent = parseFloat('{{ Helper::Settings("tax") }}') || 0;
 
+        // --- Recalculate per-item line totals from DOM ---
+        let totalOriginal = 0;
+        let totalDiscounted = 0;
+        let totalQty = 0;
 
+        $(".cart-item-list:not(.free-item-section) .single-product").each(function () {
+            const $item = $(this);
+            const variantId = $item.find("input[name='pvariant_Ids[]']").val();
+            const qty = parseInt($item.find(".counters__input").val()) || 0;
+            const orgPrice = parseFloat($item.find("input[name='buy_org_price']").val()) || 0;
+            const discPrice = parseFloat($item.find("input[name='buy_discounted_price']").val()) || 0;
+
+            const offerStatus = parseInt($item.find("input[name='offer_status[]']").val()) || 0;
+            const offerType = $item.find("input[name='offer_type[]']").val();
+            const discountAmt = parseFloat($item.find("input[name='discount_amount[]']").val()) || 0;
+            const isBogo = parseInt($item.find("input[name='bogo_status[]']").val()) || 0;
+
+            // Sync Free item quantity if BOGO product
+            if (isBogo && variantId && $('#free-qty-' + variantId).length) {
+                $('#free-qty-' + variantId).text(qty);
+            }
+
+            let lineOriginal = orgPrice * qty;
+            let lineDiscount = lineOriginal;
+
+            if (!isBogo && offerStatus) {
+                if (offerType === 'flat') {
+                    lineDiscount = Math.max(0, lineOriginal - (discountAmt * qty));
+                } else if (offerType === 'percentage') {
+                    lineDiscount = Math.max(0, lineOriginal - (lineOriginal * discountAmt / 100));
+                }
+            } else if (discPrice && discPrice != 0) {
+                lineDiscount = discPrice * qty;
+            }
+
+            const effectiveQty = isBogo ? (qty * 2) : qty;
+            totalQty += effectiveQty;
+            totalOriginal += lineOriginal;
+            totalDiscounted += lineDiscount;
+        });
+
+        // --- Update basket quantity ---
+        $('#basket_quantity').val(totalQty);
+
+        // Update "Price Details (X items)" heading
+        $(".price-detail h6").first().html(
+            '{{ @Helper::language("price_detail_label") }}' + '( ' + totalQty + ' {{ @Helper::language("items") }})'
+        );
+        if ($('#basket_total').length) {
+            $('#basket_total').html('Basket Total ( ' + totalQty + ' items)');
+        }
+
+        // --- Update price summary section ---
+        const mrpDiscount = totalOriginal - totalDiscounted;
+        let effectiveOriginal = totalOriginal;
+        let effectiveDiscount = mrpDiscount;
+        if (response && response.total_products_price !== undefined) {
+            effectiveOriginal = parseFloat(response.total_products_price) || totalOriginal;
+        }
+        if (response && response.total_discount_price !== undefined) {
+            effectiveDiscount = parseFloat(response.total_discount_price) || mrpDiscount;
+        }
+        const baseTotal = Math.max(0, effectiveOriginal - effectiveDiscount);
+
+        // Update Total MRP
+        const $mrpSpan = $("#total-mrp-amount").length ? $("#total-mrp-amount") : $(".cart-total-summary").find("li").first().find("span").last();
+        $mrpSpan.text(effectiveOriginal.toFixed(2) + ' ' + currencySymbol);
+
+        // Update Discount on MRP
+        if (effectiveDiscount > 0) {
+            $("#li-discount-on-mrp").show();
+            $("#discount-on-mrp-amount").text('- ' + effectiveDiscount.toFixed(2) + ' ' + currencySymbol);
+            $(".cart-total-summary li").each(function () {
+                if ($(this).text().indexOf('Discount on MRP') !== -1) {
+                    $(this).show();
+                    $(this).find(".discounted, span:last").text('- ' + effectiveDiscount.toFixed(2) + ' ' + currencySymbol);
+                }
+            });
+            $(".cart-discount").text('- ' + effectiveDiscount.toFixed(2) + ' ' + currencySymbol);
+        } else {
+            $("#li-discount-on-mrp").hide();
+            $("#discount-on-mrp-amount").text('0.00 ' + currencySymbol);
+            $(".cart-total-summary li").each(function () {
+                if ($(this).text().indexOf('Discount on MRP') !== -1) {
+                    $(this).hide();
+                }
+            });
+            $(".cart-discount").text('0.00 ' + currencySymbol);
+        }
+
+        if ($(".cart-total-summary .cart-final-price").length) {
+            $(".cart-total-summary .cart-final-price").text(totalDiscounted.toFixed(2) + ' ' + currencySymbol);
+        }
+
+        // --- Coupon discount recalculation ---
+        let couponAmount = 0;
+        const isCouponApplied = $("#coupon_applied").val() === "1" && $("#coupon_code_id").val() !== "";
+        if (isCouponApplied) {
+            const couponMinAmount = parseFloat($("#coupon_min_amount").val()) || 0;
+            if (couponMinAmount > 0 && baseTotal < couponMinAmount) {
+                // Cart dropped below required minimum amount for this coupon
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Coupon Removed',
+                    text: 'Cart amount dropped below the minimum required (' + couponMinAmount.toFixed(2) + ' ' + currencySymbol + ') for this coupon.',
+                    timer: 3000,
+                    timerProgressBar: true
+                });
+                $('#clear-coupon').hide(); 
+                $('#coupon-success-box').hide();
+                $('.loyalty-points-form-group').show();
+                $('#li-coupon').hide();
+                $("#coupon_code_id").val("");
+                $("#coupon_percentage").val("");
+                $("#coupon_code_amount").val("");
+                $("#coupon_min_amount").val("");
+                $("#coupon_applied").val("");
+                $("#coupon_code").val('');
+                $("#coupon").val('');
+                couponAmount = 0;
+            } else {
+                const couponPercentage = parseFloat($("#coupon_percentage").val()) || 0;
+                if (couponPercentage > 0) {
+                    couponAmount = (couponPercentage / 100) * baseTotal;
+                    couponAmount = Math.round(couponAmount * 100) / 100;
+                    $("#coupon_code_amount").val(couponAmount.toFixed(2));
+                    $("#coupon_code_amount_text").text('-' + couponAmount.toFixed(2) + ' ' + currencySymbol);
+                    $("#coupon-saved-msg").html('You just saved <strong>' + couponAmount.toFixed(2) + ' ' + currencySymbol + '</strong> on your order');
+                } else {
+                    couponAmount = parseFloat($("#coupon_code_amount").val()) || 0;
+                }
+            }
+        }
+
+        // Reward discount
+        const rewardAmount = parseFloat($('#reward_discount_applied').val()) || 0;
+
+        // --- Tax ---
+        // Tax is calculated on base amount after coupon/reward discount
+        const taxableBase = Math.max(0, baseTotal - couponAmount - rewardAmount);
+        let taxAmount = 0;
+        if (taxPercent > 0) {
+            taxAmount = (taxPercent / 100) * taxableBase;
+            taxAmount = Math.round(taxAmount * 100) / 100;
+            $('#tax-amount').text(taxAmount.toFixed(2) + ' ' + currencySymbol);
+        }
+
+        // --- Grand Total (taxableBase + tax + delivery + gift) ---
+        let grandTotal = taxableBase + taxAmount;
+
+        // Delivery fee
+        const deliveryFee = parseFloat($('#inp-delivery-fee').val()) || 0;
+        if (deliveryFee > 0) {
+            grandTotal += deliveryFee;
+        }
+
+        // Gift card charge
+        const giftChecked = $('#userGift').is(':checked');
+        if (giftChecked) {
+            grandTotal += 20;
+        }
+
+        grandTotal = Math.max(0, grandTotal);
+
+        // Update grand total display & hidden inputs
+        $('#grand-total-amount').text(grandTotal.toFixed(2) + ' ' + currencySymbol);
+        $('#inp-grand-total-amount').val(grandTotal.toFixed(2));
+        $('#base_total').val(baseTotal.toFixed(2));
+    }
 </script>
 
 {{-- rewards --}}
@@ -2604,7 +3704,7 @@
             let currentTotal = parseAmount(grandTotalElement.innerText);
             
             // Delivery Fee remove from Total
-            let deliveryFee=parseFloat(document.getElementById('inp-delivery-fee').value);
+            let deliveryFee = parseFloat(document.getElementById('inp-delivery-fee').value) || 0;
             currentTotal=currentTotal-deliveryFee;
 
             // Gift price remove from Total
@@ -2660,7 +3760,7 @@
                     if (response.reward_id == "") {
                         $("#reward_error").text(response.message).css('color', 'red');
                     } else {
-                        $('#reward_amount_text').text('-' + response.rewardAmount + " {{Helper::Settings('currency_symbol')}}");
+                        $('#reward_amount_text').text('-' + parseFloat(response.rewardAmount || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
                         $("#li-reward").show();
                         $("#delivery_li").show();
 
@@ -2690,7 +3790,7 @@
                         $("#conversion_rate").val(response.conversionRate);
                         $("#reward_id").val(response.reward_id);
                         $("#reward_points").val(parseFloat(response.reward));
-                        $("#tax-amount").text(response.tax_amount + " {{Helper::Settings('currency_symbol')}}");
+                        $("#tax-amount").text(parseFloat(response.tax_amount || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
 
                         $(".calculation-container").hide();
                         $("#reward-button").hide();
@@ -2722,6 +3822,7 @@
 
 <script>
     let hasMovedToCart = false;
+    window.isPlacingOrder = window.isPlacingOrder || false;
 
     // Detect reload (type = "reload")
     const navEntry = performance.getEntriesByType("navigation")[0];
@@ -2736,7 +3837,7 @@
         const alreadyMoved = sessionStorage.getItem('buyNowMoved') === 'true';
         const isInitialLoad = sessionStorage.getItem('buyNowInitialLoad') === 'false';
 
-        if (hasMovedToCart || alreadyMoved || isReload || !isInitialLoad) {
+        if (window.isPlacingOrder || hasMovedToCart || alreadyMoved || isReload || !isInitialLoad) {
             return;
         }
 
@@ -2751,19 +3852,20 @@
         }, 200);
     }
 
-    window.addEventListener('beforeunload', () => moveBuyNowToCartSafely('beforeunload'));
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') {
-            moveBuyNowToCartSafely('visibilitychange');
-        }
-    });
+    // Disabled auto-move of Buy Now product to cart on page leave/tab switch
+    // window.addEventListener('beforeunload', () => moveBuyNowToCartSafely('beforeunload'));
+    // document.addEventListener('visibilitychange', () => {
+    //     if (document.visibilityState === 'hidden') {
+    //         moveBuyNowToCartSafely('visibilitychange');
+    //     }
+    // });
 </script>
 
 <script>
-    const navEntry = performance.getEntriesByType("navigation")[0];
-    if (navEntry?.type === "reload") {
-        document.getElementById('page_reload_flag').value = '1';
-    }
+    // const navEntry = performance.getEntriesByType("navigation")[0];
+    // if (navEntry?.type === "reload") {
+    //     document.getElementById('page_reload_flag').value = '1';
+    // }
 </script>
 
 <script>
@@ -2779,57 +3881,61 @@
             let currentTotal = parseFloat(grandTotal.value);
 
             // Delivery Fee remove from Total
-            let deliveryFee=parseFloat(document.getElementById('inp-delivery-fee').value);
+            let deliveryFee = parseFloat(document.getElementById('inp-delivery-fee').value) || 0;
 
             // Gift
             var isGiftChecked = $("#userGift").is(":checked"); 
 
-            $.ajax({
-                type: "post",
-                data: {
-                    coupon_code: couponCode,
-                    user_address_id: user_address_id,
-                    is_buy_now: is_buy_now,
-                    pvariant_Ids: pvariant_Ids,
-                    buy_quantity: buy_quantity,
-                    purchase_type: purchase_type,
-                    currentTotal: currentTotal
-                },
-                url: "{{ route('applyCoupon') }}",
-                success: function(response) {
-                    let deliveryFee = parseFloat(response.delivery_fee);
-                    let grandTotal = parseFloat(response.grand_total_amount);
+            window.getReCaptchaToken('apply_coupon', function (recaptchaToken) {
+                $.ajax({
+                    type: "post",
+                    data: {
+                        coupon_code: couponCode,
+                        user_address_id: user_address_id,
+                        is_buy_now: is_buy_now,
+                        pvariant_Ids: pvariant_Ids,
+                        buy_quantity: buy_quantity,
+                        purchase_type: purchase_type,
+                        currentTotal: currentTotal,
+                        'g-recaptcha-response': recaptchaToken
+                    },
+                    url: "{{ route('applyCoupon') }}",
+                    success: function(response) {
+                        let deliveryFee = parseFloat(response.delivery_fee);
+                        let grandTotal = parseFloat(response.grand_total_amount);
 
-                    if(isGiftChecked)
-                    {
-                        grandTotal+=20;
-                    }
-
-                    if (response.code_id != "") {
-                        if(deliveryFee>0)
+                        if(isGiftChecked)
                         {
-                            $("#delivery_fee").text(deliveryFee.toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
-                            $("#delivery_charge").removeClass('delivery-display');
-                            $("#delivery_fee").removeClass('delivery-display');
+                            grandTotal+=20;
                         }
-                        else
-                        {
-                            $("#delivery_fee").text("Yay! free delivery");
+
+                        if (response.code_id != "") {
+                            if(deliveryFee>0)
+                            {
+                                $("#delivery_fee").text(deliveryFee.toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
+                                $("#delivery_charge").removeClass('delivery-display');
+                                $("#delivery_fee").removeClass('delivery-display');
+                            }
+                            else
+                            {
+                                $("#delivery_fee").text("Yay! free delivery");
+                            }
+                            $("#inp-delivery-fee").val(deliveryFee);
+
+                            $("#coupon_applied").val("1");
+                            $("#coupon_code").val(couponCode);
+
+                            $("#coupon_code_amount_text").text('-' + parseFloat(response.coupon_code_price || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
+                            $("#grand-total-amount").text((grandTotal.toFixed(2)) + " {{Helper::Settings('currency_symbol')}}");
+                            $("#inp-grand-total-amount").val((grandTotal.toFixed(2)));
+                            $("#coupon_percentage").val(response.coupon_percentage);
+                            $("#coupon_code_id").val(response.code_id);
+                            $("#coupon_code_amount").val(response.coupon_code_price);
+                            $("#coupon_min_amount").val(response.minimum_amount || 0);
+                            $("#tax-amount").text(parseFloat(response.tax_amount || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
                         }
-                        $("#inp-delivery-fee").val(deliveryFee);
-
-                        $("#coupon_applied").val("1");
-                        $("#coupon_code").val(couponCode);
-
-                        $("#coupon_code_amount_text").text('-' + response.coupon_code_price + " {{Helper::Settings('currency_symbol')}}");
-                        $("#grand-total-amount").text((grandTotal.toFixed(2)) + " {{Helper::Settings('currency_symbol')}}");
-                        $("#inp-grand-total-amount").val((grandTotal.toFixed(2)));
-                        $("#coupon_percentage").val(response.coupon_percentage);
-                        $("#coupon_code_id").val(response.code_id);
-                        $("#coupon_code_amount").val(response.coupon_code_price);
-                        $("#tax-amount").text(response.tax_amount + " {{Helper::Settings('currency_symbol')}}");
                     }
-                }
+                });
             });
         }
 
@@ -2943,10 +4049,10 @@
                     $("#inp-delivery-fee").val(deliveryFee.toFixed(2));
 
                     // update reward UI again, just like in your applyReward()
-                    $("#reward_amount_text").text('-' + response.rewardAmount + " {{Helper::Settings('currency_symbol')}}");
+                    $("#reward_amount_text").text('-' + parseFloat(response.rewardAmount || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
                      $("#grand-total-amount").text((grandTotal.toFixed(2)) + " {{Helper::Settings('currency_symbol')}}");
                     $("#inp-grand-total-amount").val((grandTotal.toFixed(2)));
-                    $("#tax-amount").text(response.tax_amount + " {{Helper::Settings('currency_symbol')}}");
+                    $("#tax-amount").text(parseFloat(response.tax_amount || 0).toFixed(2) + " {{Helper::Settings('currency_symbol')}}");
 
                     $("#reward_applied").val("1");
                     $("#reward_points_applied").val(rewardPoints);
@@ -2995,6 +4101,7 @@
         $("#coupon_code_id").val("");
         $("#coupon_percentage").val("");
         $("#coupon_code_amount").val("");
+        $("#coupon_min_amount").val("");
 
         $("#coupon_applied").val("");
         $("#coupon_code").val('');
@@ -3009,6 +4116,196 @@
 
     });
 
+    // Guest Existing User Check & Inline Login Modal handlers
+    var lastCheckedGuestEmail = '';
+    var lastCheckedGuestPhone = '';
+
+    $('#guest_phone').on("input", function() {
+        this.value = this.value.replace(/[^0-9]/g, '');
+    });
+
+    function openInlineLoginModal(identifier, message) {
+        $('#inlineLoginEmail').val(identifier);
+        if (message) {
+            $('#existingAccountMessage').text(message);
+        }
+        $('#inlineLoginPassword').val('');
+        $('#inlineLoginError').hide().text('');
+        var modalEl = document.getElementById('existingAccountModal');
+        if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+            var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modal.show();
+        } else if (typeof $(modalEl).modal === 'function') {
+            $(modalEl).modal('show');
+        } else {
+            $(modalEl).addClass('show').css('display', 'block');
+            $('body').addClass('modal-open');
+            if ($('#inlineModalBackdrop').length === 0) {
+                $('body').append('<div class="modal-backdrop fade show" id="inlineModalBackdrop"></div>');
+            }
+        }
+        setTimeout(function() {
+            $('#inlineLoginPassword').focus();
+        }, 350);
+    }
+
+    function closeInlineLoginModal() {
+        var modalEl = document.getElementById('existingAccountModal');
+        if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+            var modal = bootstrap.Modal.getInstance(modalEl);
+            if (modal) modal.hide();
+        } else if (typeof $(modalEl).modal === 'function') {
+            $(modalEl).modal('hide');
+        }
+        $(modalEl).removeClass('show').css('display', 'none');
+        $('body').removeClass('modal-open');
+        $('#inlineModalBackdrop').remove();
+        $('.modal-backdrop').remove();
+    }
+
+    function checkCustomerAccount(payload, callback) {
+        var email = (payload.email || '').trim().toLowerCase();
+        var phone = (payload.phone || '').trim();
+
+        if (!email && !phone) {
+            if (callback) callback(false);
+            return;
+        }
+
+        $.ajax({
+            url: "{{ route('checkout.check-existing-user') }}",
+            type: "POST",
+            data: JSON.stringify({ email: email, phone: phone }),
+            contentType: "application/json",
+            headers: { 'X-CSRF-TOKEN': "{{ csrf_token() }}" },
+            dataType: 'json',
+            success: function(res) {
+                if (email) lastCheckedGuestEmail = email;
+                if (phone) lastCheckedGuestPhone = phone;
+
+                if (res && res.exists) {
+                    var identifier = res.email || email || res.phone || phone;
+                    $('#email-exists-alert').removeClass('d-none');
+                    $('#inline-login-btn').attr('data-identifier', identifier);
+                    openInlineLoginModal(identifier, res.message);
+                    if (callback) callback(true);
+                } else {
+                    $('#email-exists-alert').addClass('d-none');
+                    if (callback) callback(false);
+                }
+            },
+            error: function() {
+                if (callback) callback(false);
+            }
+        });
+    }
+
+    // Check account on guest email blur with format validation
+    $(document).on('blur', '#guest_email', function() {
+        var emailVal = $(this).val().trim();
+        var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailVal) {
+            $('#guest_email_error').text(validation_email_required);
+            return;
+        }
+        if (!emailRegex.test(emailVal)) {
+            $('#guest_email_error').text(validation_email);
+            return;
+        }
+        $('#guest_email_error').text('');
+        checkCustomerAccount({ email: emailVal });
+    });
+
+    $(document).on('input', '#guest_email', function() {
+        var emailVal = $(this).val().trim();
+        var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (emailVal && emailRegex.test(emailVal)) {
+            $('#guest_email_error').text('');
+        }
+    });
+
+    // Check account on guest phone blur with length validation
+    $(document).on('blur', '#guest_phone', function() {
+        var phoneVal = $(this).val().trim();
+        if (!phoneVal) {
+            $('#guest_phone_error').text(validation_phone_required);
+            return;
+        }
+        if (phoneVal.length < 8) {
+            $('#guest_phone_error').text(validation_phone_minlength);
+            return;
+        }
+        $('#guest_phone_error').text('');
+        checkCustomerAccount({ phone: phoneVal });
+    });
+
+    $(document).on('input', '#guest_phone', function() {
+        var phoneVal = $(this).val().trim();
+        if (phoneVal && phoneVal.length >= 8) {
+            $('#guest_phone_error').text('');
+        }
+    });
+
+    // Click handler for inline login alert button
+    $(document).on('click', '#inline-login-btn', function() {
+        var id = $(this).attr('data-identifier') || ($('#guest_email').val() || '').trim() || ($('#guest_phone').val() || '').trim();
+        if (id) {
+            openInlineLoginModal(id);
+        }
+    });
+
+    // Enter key submit in inline login modal
+    $(document).on('submit', '#inlineLoginForm', function(e) {
+        e.preventDefault();
+        $('#inlineLoginActionBtn').click();
+    });
+
+    // Inline login submit
+    $(document).on('click', '#inlineLoginActionBtn', function() {
+        var email = $('#inlineLoginEmail').val().trim();
+        var password = $('#inlineLoginPassword').val();
+        var btn = $(this);
+
+        if (!password) {
+            $('#inlineLoginError').text('Please enter your password.').show();
+            return;
+        }
+
+        btn.prop('disabled', true).text('Signing in...');
+        $('#inlineLoginError').hide().text('');
+
+        $.ajax({
+            url: "{{ route('checkout.inline-login') }}",
+            type: "POST",
+            data: JSON.stringify({ email: email, password: password }),
+            contentType: "application/json",
+            headers: { 'X-CSRF-TOKEN': "{{ csrf_token() }}" },
+            dataType: 'json',
+            success: function(res) {
+                if (res && res.success) {
+                    window.location.href = res.redirect || "{{ route('checkout') }}";
+                } else {
+                    btn.prop('disabled', false).text('Log In to Account');
+                    $('#inlineLoginError').text(res.message || 'Invalid email or password.').show();
+                }
+            },
+            error: function(xhr) {
+                btn.prop('disabled', false).text('Log In to Account');
+                var err = xhr.responseJSON;
+                $('#inlineLoginError').text(err && err.message ? err.message : 'Invalid credentials. Please try again.').show();
+            }
+        });
+    });
+
+    $(document).on('click', '#closeExistingAccountModal, #useDifferentEmailModalBtn', function() {
+        closeInlineLoginModal();
+        $('#guest_email').val('').focus();
+        lastCheckedGuestEmail = '';
+        lastCheckedGuestPhone = '';
+    });
+
 </script>
 
+@include('frontend.components.address-modal')
+@include('frontend.auth.partials.inline_login_modal')
 @endsection
