@@ -79,7 +79,7 @@ Route::group(['middleware' => 'headerauthwithoutlogin'], function () {
 
     Route::post('removeProductFromCart', 'ProductController@removeProductFromCart');
     Route::match(['GET', 'POST'], 'viewCart', 'ProductController@viewCart')->name('viewCart');
-    Route::match(['GET', 'POST'], 'myOrder', 'ProductController@myOrder')->name('myOrder');
+    Route::match(['GET', 'POST'], 'myOrder', 'ProductController@myOrder')->name('api.myOrder');
     Route::match(['GET', 'POST'], 'address_manager', 'UserController@addressManager')->name('addressManager');
     Route::match(['GET', 'POST'], 'myAddressList', 'UserController@myAddressList')->name('myAddressList');
 
@@ -109,7 +109,7 @@ Route::group(['middleware' => 'headerauthwithoutlogin'], function () {
     Route::match(['GET', 'POST'], 'applied-coupon', 'CheckoutController@appliedCoupon')->name('appliedCoupon');
     Route::match(['GET', 'POST'], 'applied-reward', 'CheckoutController@appliedReward')->name('appliedReward');
 
-    Route::match(['GET', 'POST'], 'checkout', 'CheckoutController@checkout')->name('checkout');
+    Route::match(['GET', 'POST'], 'checkout', 'CheckoutController@checkout')->name('api.checkout');
     //Route::match(['GET', 'POST'], 'place-order', 'CheckoutController@placeOrder')->name('placeOrder');
 
 
