@@ -89,8 +89,8 @@ Route::get('/oauth/{driver}/callback', [SocialAuthController::class, 'handleProv
 Route::Group(['prefix' => env('BACKEND_PATH')], function () {
     Route::get('/login', [LoginController::class, 'showMainuserLoginForm'])->name('login');
     Route::post('/adminlogin', [LoginController::class, 'adminLogin'])->name('adminlogin');
-    Route::post('/', [LoginController::class, 'adminLogin'])->name('adminlogin');
-    Route::post('/admin', [LoginController::class, 'adminLogin'])->name('adminlogin');
+    Route::post('/', [LoginController::class, 'adminLogin'])->name('adminlogin.root');
+    Route::post('/admin', [LoginController::class, 'adminLogin'])->name('adminlogin.admin');
     Route::get('/forgot-password', [LoginController::class, 'forgotpass']);
     Route::post('/forgot/user', [LoginController::class, 'mainuserforgot']);
     Route::post('/main-user-logout', [LoginController::class, 'logoutMainUser'])->name('main-user-logout');
@@ -192,8 +192,7 @@ Route::middleware(['PreventBackHistory'])->group(function () {
     Route::middleware(['userAuth'])->group(function () {
         // Checkout & Order Placement
         Route::get('/checkout-cancel.', [CheckoutController::class, 'Checkout'])->name('checkout.cancel');
-        Route::get('/checkout', [CheckoutController::class, 'Checkout'])->name('checkout');
-        Route::post('/checkout', [CheckoutController::class, 'Checkout'])->name('checkout');
+        Route::match(['GET', 'POST'], '/checkout', [CheckoutController::class, 'Checkout'])->name('checkout');
         Route::post('/move-buy-now-to-cart', [CheckoutController::class, 'moveBuyNowToCart'])->name('moveBuyNowToCart');
         Route::post('/buy-now/update-quantity', [CheckoutController::class, 'updateBuyNowQuantity'])->name('buyNow.updateQuantity');
         Route::get('/checkoutedit-address/{id}', [CheckoutController::class, 'checkouteditAddress'])->name('checkoutedit-address');
