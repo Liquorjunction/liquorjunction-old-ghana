@@ -1682,6 +1682,9 @@ class CheckoutController extends Controller
             foreach ($productData as $result) {
 
                 $cart_data = Cart::where('product_variant_id', $result->id)->where('user_id', $user_id)->where('status', 1)->first();
+                if (!$cart_data) {
+                    continue;
+                }
 
                 $offer_price = $result->variant_discounted_price;
                 $varint_pro_price = $result->variant_price;
@@ -2167,7 +2170,7 @@ class CheckoutController extends Controller
                     if ($bogoStatus) {
                         $cart_qty *= 2;
                     }
-                    if ($cart_info && ($variant->variant_price != $cart_info->product_price || $cart_info->offer_price != $variant->variant_discounted_price)) {
+                    if ($cart_info && ($variant->variant_price != $cart_info->product_price || (!$cart_info->is_offer && $cart_info->offer_price != $variant->variant_discounted_price))) {
                         $is_product_price_change[] = true;
                     }
                 } else {
@@ -2179,7 +2182,7 @@ class CheckoutController extends Controller
 
                     $cart_info = Cart::where(['product_variant_id' => $variant->id, 'user_id' => $user_id, 'status' => 1])->first();
                     //,'order_type'=>1
-                    if ($variant->variant_price != $cart_info->product_price || $cart_info->offer_price != $variant->variant_discounted_price) {
+                    if ($cart_info && ($variant->variant_price != $cart_info->product_price || (!$cart_info->is_offer && $cart_info->offer_price != $variant->variant_discounted_price))) {
                         $is_product_price_change[] = true;
                     }
                 }
@@ -2198,7 +2201,7 @@ class CheckoutController extends Controller
             $result['result']   =  NULL;
 
             $mainResult   =   $result;
-            if ($is_buy_now == 1) {
+            if ($is_buy_now != 1) {
                 $this->updateCartProductPriceByVariantIds($variantIds, $user_id);
             }
             return response()->json(new \App\Http\Resources\V1\SettingResource($mainResult));
