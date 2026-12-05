@@ -2160,7 +2160,7 @@ class CheckoutController extends Controller
                     $cart_qty *= 2;
                 }
 
-                if ($variant->variant_price != $buy_org_price || $variant->variant_discounted_price != $buy_discounted_price) {
+                if ($variant->variant_price != $buy_org_price || (!$offer_status && $variant->variant_discounted_price != $buy_discounted_price)) {
                     $is_product_price_change[] = true;
                 }
             } else {
