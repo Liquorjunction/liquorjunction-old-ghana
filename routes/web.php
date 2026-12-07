@@ -339,7 +339,6 @@ Route::get('/our-packaging', [CMSController::class, 'ourPackaging'])->name('ourP
 
 Route::get('/payment-options', [CMSController::class, 'paymentOption'])->name('paymentOption');
 Route::get('/placing-order', [CMSController::class, 'placingOrder'])->name('placingOrder');
-Route::get('/security-privacy', [CMSController::class, 'securityPrivacy'])->name('securityPrivacy');
 Route::get('/terms-condition', [CMSController::class, 'termsCondition'])->name('termsCondition');
 Route::get('/customer-support', [CMSController::class, 'customerSupport'])->name('customerSupport');
 

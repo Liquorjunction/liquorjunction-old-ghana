@@ -45,7 +45,7 @@
                             <ul class="links">
                                 <li><a href="{{route('paymentOption')}}">{{@Helper::language('payment_options')}}</a></li>
                                 <li><a href="{{route('placingOrder')}}">{{@Helper::language('placing_your_order')}}</a></li>
-                                <li><a href="{{route('securityPrivacy')}}">{{@Helper::language('security_privacy')}}</a></li>
+                                <li><a href="{{route('privacyPolicy')}}">{{@Helper::language('privacy_policy')}}</a></li>
                                 <li><a href="{{route('termsCondition')}}">{{@Helper::language('terms_condition')}}</a></li>
                                 <li><a href="{{route('frontend.blog')}}">{{@Helper::language('lj_blog')}}</a></li>
                             </ul>

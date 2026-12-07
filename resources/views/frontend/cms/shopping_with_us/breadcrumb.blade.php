@@ -11,8 +11,8 @@
                     {{@Helper::language('placing_your_order')}}
                     @elseif (Request::route()->getName()=='termsCondition')
                    {{@Helper::language('terms_condition')}}
-                    @elseif (Request::route()->getName()=='securityPrivacy')
-                    {{@Helper::language('security_privacy')}}
+                    @elseif (Request::route()->getName()=='privacyPolicy')
+                    {{@Helper::language('privacy_policy')}}
                     @endif 
                 </li>
             </ul>
