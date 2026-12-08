@@ -45,7 +45,7 @@ class StoreController extends Controller
 
     public function get_formatted_address(Request $request)
     {
-        $content = file_get_contents("https://maps.googleapis.com/maps/api/geocode/json?latlng=" . $request->latitude . "," . $request->longitude . "&sensor=false&key=" . 'AIzaSyC3ksZwnrjrnMtiZXZJ7cx9YEckAlt3vh4');
+        $content = file_get_contents("https://maps.googleapis.com/maps/api/geocode/json?latlng=" . $request->latitude . "," . $request->longitude . "&sensor=false&key=" . env('GOOGLE_MAPS_API_KEY'));
         $content = json_decode($content, true);
        // echo "<pre>";print_r($content);exit();
 

@@ -230,5 +230,5 @@
         </script>
         
     <script type="text/javascript"
-     src="https://maps.google.com/maps/api/js?key=AIzaSyDXtEB_xDPmgOhwhFCZZJ7d98TnesX7AVQ&callback=initMap"></script>
+     src="https://maps.google.com/maps/api/js?key={{ env('GOOGLE_MAPS_API_KEY') }}&callback=initMap"></script>
     @endpush

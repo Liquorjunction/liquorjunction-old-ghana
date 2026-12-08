@@ -87,7 +87,7 @@ class StoreController extends Controller
 
     public function get_formatted_address(Request $request)
     {
-        $apiKey = env('GOOGLE_MAPS_API_KEY', 'AIzaSyBwrXHtZoJ6y048ZwDBPrzgoKH0nmHHJLI');
+        $apiKey = env('GOOGLE_MAPS_API_KEY');
         $content = file_get_contents("https://maps.googleapis.com/maps/api/geocode/json?latlng=" . $request->latitude . "," . $request->longitude . "&sensor=false&key=" . $apiKey);
         $content = json_decode($content, true);
        // echo "<pre>";print_r($content);exit();
@@ -126,7 +126,7 @@ class StoreController extends Controller
         // 3. Fallback: Reverse geocode via coordinates if available
         if (!empty($request->property_latitude) && !empty($request->property_longitude)) {
             try {
-                $apiKey = env('GOOGLE_MAPS_API_KEY', 'AIzaSyBwrXHtZoJ6y048ZwDBPrzgoKH0nmHHJLI');
+                $apiKey = env('GOOGLE_MAPS_API_KEY');
                 $url = "https://maps.googleapis.com/maps/api/geocode/json?latlng=" . $request->property_latitude . "," . $request->property_longitude . "&key=" . $apiKey;
                 $res = @file_get_contents($url);
                 if ($res) {

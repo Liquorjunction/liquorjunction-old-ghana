@@ -1193,7 +1193,7 @@ if ($user_id) {
                 }
             };
         </script>
-        <script async defer src="https://maps.googleapis.com/maps/api/js?key={{ env('GOOGLE_MAPS_API_KEY', 'AIzaSyBwrXHtZoJ6y048ZwDBPrzgoKH0nmHHJLI') }}&libraries=places"></script>
+        <script async defer src="https://maps.googleapis.com/maps/api/js?key={{ env('GOOGLE_MAPS_API_KEY') }}&libraries=places"></script>
         <script>
             $('.notification_btn').click(function(e) {
                 // Add and Remove class from body 
